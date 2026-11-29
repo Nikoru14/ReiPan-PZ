@@ -38,6 +38,17 @@ enum
     REIPAN_OTS_SCARE_COUNT
 };
 
+/* L3 as a run button with the over-the-shoulder camera on (fork); Square
+ * keeps running too. */
+enum
+{
+    REIPAN_L3_RUN_OFF = 0,
+    REIPAN_L3_RUN_HOLD,           /* runs while L3 is held */
+    REIPAN_L3_RUN_TOGGLE,         /* a click starts running, the stick let go
+                                     (or another click) stops it */
+    REIPAN_L3_RUN_COUNT
+};
+
 typedef struct ReiPan_OverShoulderSettings
 {
     int   enabled;          /* 0: the game's fixed cameras */
@@ -52,6 +63,9 @@ typedef struct ReiPan_OverShoulderSettings
     float fov_deg;          /* vertical field of view, 35..80 */
     float sensitivity;      /* right-stick speed multiplier, 0.25..3 */
     float smoothing;        /* how much the pivot lags the player, 0..0.8 */
+    int   quick_turn;       /* stick held towards the camera, then run: the
+                               camera swings round behind her */
+    int   l3_run;           /* REIPAN_L3_RUN_*, with this camera on */
 } ReiPan_OverShoulderSettings;
 
 void ReiPan_OverShoulderDefaults(ReiPan_OverShoulderSettings *out);
@@ -66,6 +80,12 @@ void ReiPan_OverShoulderSetEnabled(int enabled);
 
 /* Start of CameraMain(): puts back the game's own camera, so its cameras
  * that ease from where they were keep easing from their own shot. */
+/* PS2 pad bits to press for the run button this read (pad.c, port 0): L3
+ * standing in for it as the L3 run setting says.  held is the pad's buttons
+ * as read, lx / ly its left stick (0x80 centred). */
+unsigned short ReiPan_OverShoulderRunPadBits(unsigned short held, unsigned char lx,
+                                             unsigned char ly);
+
 void ReiPan_OverShoulderBeginFrame(void);
 
 /* Which camera CameraMain() ran this frame.  REIPAN_OTS_CAM_MAP, the ordinary

@@ -1152,7 +1152,7 @@ void PersistSettingsIfChanged()
         std::memcmp(&title_seen, &reipan_config.title, sizeof(title_seen)) != 0;
     title_seen = reipan_config.title;
 
-    static_assert(sizeof(ReiPan_ConfigCamera) == 12 * sizeof(int),
+    static_assert(sizeof(ReiPan_ConfigCamera) == 14 * sizeof(int),
                   "ReiPan_ConfigCamera gained padding; compare by field");
     static_assert(sizeof(ReiPan_ConfigMouse) == 8 * sizeof(int),
                   "ReiPan_ConfigMouse gained padding; compare by field");
@@ -2620,6 +2620,29 @@ void DrawCameraSettingsMenu()
     {
         s.auto_follow = follow ? 1 : 0;
         changed = true;
+    }
+    bool quick = s.quick_turn != 0;
+    if (ImGui::MenuItem("Quick turn (stick back, then run)", nullptr, &quick,
+                        enabled))
+    {
+        s.quick_turn = quick ? 1 : 0;
+        changed = true;
+    }
+    if (ImGui::BeginMenu("L3 run", enabled))
+    {
+        static const char *const kL3Run[REIPAN_L3_RUN_COUNT] = {
+            "Off", "Hold - while L3 is held",
+            "Toggle - click to run, stop with the stick",
+        };
+        for (int i = 0; i < REIPAN_L3_RUN_COUNT; i++)
+        {
+            if (ImGui::MenuItem(kL3Run[i], nullptr, s.l3_run == i))
+            {
+                s.l3_run = i;
+                changed = true;
+            }
+        }
+        ImGui::EndMenu();
     }
     bool invert = s.invert_y != 0;
     if (ImGui::MenuItem("Invert vertical look", nullptr, &invert, enabled))

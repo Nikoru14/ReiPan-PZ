@@ -198,8 +198,9 @@ matched ignoring case.
 also go to `/data/ReiPan/`. If the title cannot write there, they go to its own
 `/download0/ReiPan/` instead. The title reports starting and stopping as PS5
 notifications, and the game pauses, sound included, while the home screen is
-up. L3 with R3 shows and hides the overlay's bar, as F1 does on a PC. The
-window, HDR, mouse and key-binding options are left out on the console.
+up. L3 with R3 shows and hides the overlay's bar, as F1 does on a PC; while
+one of its windows has focus the game ignores the controller. The window,
+HDR, mouse and key-binding options are left out on the console.
 
 | Option | Default | Meaning |
 |---|---|---|
@@ -210,6 +211,62 @@ window, HDR, mouse and key-binding options are left out on the console.
 | `REIPAN_PS5_BACKGROUND` | (none) | A 16:9 picture (PNG or JPEG) for the home screen and launch screen; converted to `sce_sys/pic0.dds` and `pic1.dds` (3840x2160 BC7). Needs Python with numpy and Pillow. Use art you may redistribute if you share the title folder |
 | `REIPAN_PS5_LAUNCH_BACKGROUND` | the background | A different picture for the launch screen |
 | `REIPAN_PS5_BUILD_LABEL` | `ReiPanPS5-dev` | Build name in the start-up notification and the log |
+
+### 5.1 surround
+
+On the PS5, **Settings → Audio → Sound output** has a third choice beside
+Stereo and Mono: **5.1 surround** (`surround` under `[audio]` in `reipan.ini`).
+It switches while the game runs. Set the console's own audio output to 5.1 as
+well; over HDMI ARC that means **Audio Format: Bitstream (Dolby)** and the TV
+passing the signal through. Turn off the soundbar's or receiver's upmixing,
+or it spreads the stereo mix over every speaker anyway. The PC build stays
+stereo.
+
+The game was mixed for two speakers, so 5.1 moves only what the game itself
+places in the room:
+
+- A placed sound comes from the front or the rear speakers by where it is
+  around the camera: in front of the camera it plays in front, behind it in
+  the rears, and beside it between the two. Left and right work as in stereo.
+- The room's echo (the SPU2 reverb) plays from the front and the rear
+  speakers, so the space wraps round without growing louder.
+- Everything the game does not place stays on the front pair, as mixed.
+- The centre and the subwoofer channel are silent. A system's bass
+  management still sends the low end to its subwoofer.
+
+The listener faces the way the camera looks, and stands at the camera or at
+the player, as the game decides.
+
+**Placed sounds** (started with a position, `SND_3D_SET`):
+
+| Source | Where it is placed | Code |
+|---|---|---|
+| Ghost voices: the nearest ghost's, and those of ghosts that speak by themselves | At the ghost, following it | `ingame/enemy/enemy.c` |
+| Ghosts' looping sounds and one-shot sound effects | At the ghost | `ingame/enemy/enemy.c` |
+| The tattoo event's voice | At its ghost, following it | `ingame/enemy/enemy.c` |
+| The player's own sounds (Rei, Mafuyu, Kei), except while the Camera Obscura is raised | Where the player stands | `ingame/plyr/player.c` (`PlyrSePlay`) |
+| Footsteps | At the foot | `ingame/map/foot_se.c` |
+| The Camera Obscura's movement sounds | At the camera | `ingame/photo/n_equip_tray.c` |
+| Room ambience: ponds, the lattice, an electric hum, wells, a hole, snow, the clock, water drips (all 34 entries) | At its place in the area | `ingame/map/BgSe.c` |
+| The film projector's rattle | At the reel | `ingame/cine_film.c` |
+| Thunder | At the strike | `graphics/effect/effect_obj.c` |
+| Effect sounds given a position | At that position | `graphics/effect/effect_oth.c` (`SndBankListPlay`) |
+| The cat | At its head | `ingame/cat/cat_ctrl.c` |
+| Event sounds (`SOUND3D_OBJ_PLAY`, `SOUND3D_POS_PLAY`) | At the object, or the point | `ingame/event/prg/ev_command.c` |
+| Spoken lines tied to an object | At the object | `ingame/subtitle/subtitle.c` |
+| Phone voices, when the script gives a position | At that position | `ingame/event/tel_talk.c` |
+
+**Not placed**, so always in front: the map's music, the doors (opening,
+closing and locked), menus and the HUD, FMVs, the player's sounds while the
+Camera Obscura is raised, and any other sound started without a position.
+The PS2 plays these centred too.
+
+**Debug → Speaker test (5.1)** in the overlay checks the speakers: it beeps
+each channel of an 8-channel output in turn, channel N with N+1 beeps, or one
+channel over and over, and has a table to note where each was heard and write
+that to the log. On a 5.1 system channels 0 to 5 are front left, front right,
+centre, subwoofer, rear left and rear right; 6 and 7 are a 7.1 system's
+second surround pair, which a 5.1 system plays from its rears.
 
 A PS5 release is made with **Actions → PS5 Release**, which creates a draft
 release `ps5-v<version>` from `release-notes/ps5-v<version>.md`; attach the

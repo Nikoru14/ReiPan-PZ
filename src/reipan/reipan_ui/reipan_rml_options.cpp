@@ -1323,6 +1323,26 @@ Page CameraPage()
         "Drift back behind her while she walks and the right stick is idle.",
         &ReiPan_OverShoulderSettings::auto_follow, "Off", "On"));
     rows.push_back(CameraToggle(
+        "Quick turn",
+        "With the left stick held towards the camera, press run: the camera "
+        "swings round behind her and she keeps running that way. Holding run "
+        "before pulling the stick back just runs towards the camera.",
+        &ReiPan_OverShoulderSettings::quick_turn, "Off", "On"));
+    rows.push_back(When(
+        Choice("L3 run",
+               Fixed("Clicking the left stick runs too; the run button still "
+                     "does. Hold: while L3 is held. Toggle: a click starts "
+                     "running, letting go of the stick or another click stops. "
+                     "L3 still zooms out in the Camera Obscura."),
+               {"Off", "Hold", "Toggle"},
+               [] { return CameraSettings().l3_run; },
+               [](int value) {
+                   EditCamera([value](ReiPan_OverShoulderSettings &s) {
+                       s.l3_run = value;
+                   });
+               }),
+        CameraOn));
+    rows.push_back(CameraToggle(
         "Vertical look",
         "Which way up and down turn the camera, on top of the Controls page's "
         "Point of view.",

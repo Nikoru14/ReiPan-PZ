@@ -157,6 +157,9 @@ ReiPan_Config reipan_config = {
         /* .fov               = */ 60.0f,
         /* .sensitivity       = */ 1.0f,
         /* .smoothing         = */ 0.3f,
+        /* .quick_turn        = */ 1,
+        /* L3 as it was: nothing outside the Camera Obscura. */
+        /* .l3_run            = */ REIPAN_L3_RUN_OFF,
     },
     /* .mouse = */ {
         /* MikuPan's: look on, right raises the Camera Obscura while held,
@@ -1414,6 +1417,16 @@ static void ConfigLoadOnce(void)
     ReadInt("over_shoulder_camera", "left_shoulder", &cam->side_left);
     ReadInt("over_shoulder_camera", "collision", &cam->collision);
     ReadInt("over_shoulder_camera", "auto_follow", &cam->auto_follow);
+    ReadInt("over_shoulder_camera", "quick_turn", &cam->quick_turn);
+    {
+        const char *l3 = Lookup("over_shoulder_camera", "l3_run");
+        if (l3 != nullptr)
+        {
+            cam->l3_run = SDL_strcasecmp(l3, "hold") == 0     ? REIPAN_L3_RUN_HOLD
+                          : SDL_strcasecmp(l3, "toggle") == 0 ? REIPAN_L3_RUN_TOGGLE
+                                                              : REIPAN_L3_RUN_OFF;
+        }
+    }
     ReadInt("over_shoulder_camera", "invert_y", &cam->invert_y);
     {
         /* Before the Scare camera there was only event_cameras: 0 showed the
@@ -1528,6 +1541,14 @@ std::string BuildCameraSection()
         "collision = %d\n"
         "; Drift back behind her while she walks and the right stick is idle.\n"
         "auto_follow = %d\n"
+        "; With the stick held towards the camera, pressing run swings the\n"
+        ";   camera round behind her and she keeps running that way. Run\n"
+        ";   already held when the stick comes down does nothing new. 0 off.\n"
+        "quick_turn = %d\n"
+        "; L3 runs too, with this camera on (Square still does): off, hold\n"
+        ";   (while held), or toggle (a click starts, letting go of the stick\n"
+        ";   or another click stops). L3 with R3 stays the overlay's shortcut.\n"
+        "l3_run = %s\n"
         "; Stick up looks down. On top of the game's own \"Point of view\"\n"
         ";   option, which this camera follows too.\n"
         "invert_y = %d\n"
@@ -1551,6 +1572,9 @@ std::string BuildCameraSection()
         "; How far the camera lags her movement, 0 (rigid)..0.8.\n"
         "smoothing = %.2f\n",
         c->over_shoulder, c->side_left, c->collision, c->auto_follow,
+        c->quick_turn,
+        c->l3_run == REIPAN_L3_RUN_HOLD ? "hold"
+            : c->l3_run == REIPAN_L3_RUN_TOGGLE ? "toggle" : "off",
         c->invert_y,
         c->scare_camera == REIPAN_OTS_SCARE_ORIGINAL ? "original"
             : c->scare_camera == REIPAN_OTS_SCARE_OFF ? "off" : "guided",
@@ -2092,6 +2116,8 @@ void ReiPan_ConfigApply(void)
     ots.side_left = c->side_left;
     ots.collision = c->collision;
     ots.auto_follow = c->auto_follow;
+    ots.quick_turn = c->quick_turn;
+    ots.l3_run = c->l3_run;
     ots.invert_y = c->invert_y;
     ots.scare_camera = c->scare_camera;
     ots.distance = c->distance;
@@ -2175,6 +2201,8 @@ void ReiPan_ConfigCapture(void)
     c->side_left = ots.side_left;
     c->collision = ots.collision;
     c->auto_follow = ots.auto_follow;
+    c->quick_turn = ots.quick_turn;
+    c->l3_run = ots.l3_run;
     c->invert_y = ots.invert_y;
     c->scare_camera = ots.scare_camera;
     c->distance = ots.distance;

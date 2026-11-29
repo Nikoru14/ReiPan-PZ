@@ -206,6 +206,8 @@ typedef struct ReiPan_ConfigCamera
     float fov;               /* degrees, vertical                           */
     float sensitivity;
     float smoothing;
+    int   quick_turn;        /* down held, then run: the camera swings round */
+    int   l3_run;            /* REIPAN_L3_RUN_*, written by name            */
 } ReiPan_ConfigCamera;
 
 /*

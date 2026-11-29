@@ -57,6 +57,15 @@ Camera**). It follows the player from behind and beside her:
   low table, stops short of a wall or a closed door, and looks past ropes,
   poles and candles.
 - Raising the Camera Obscura opens the viewfinder where the camera was looking.
+- **Quick turn** (on by default): with the left stick held towards the camera,
+  press run, and the camera swings round behind her while she keeps running
+  that way. Holding run before pulling the stick back just runs towards the
+  camera, as before.
+- **L3 run** (off by default): clicking the left stick runs too, and the run
+  button still does. **Hold** runs while L3 is held; **Toggle** starts running
+  on a click and stops when the stick is let go or on another click. It only
+  works with this camera on. L3 still zooms out in the Camera Obscura, and L3
+  with R3 still opens the overlay on the PS5.
 - **Scare camera** decides what happens when the game cuts to an event camera
   while you can still walk (a ghost appearing, something to look at, the
   dream's graveyard path):

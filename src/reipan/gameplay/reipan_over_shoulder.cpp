@@ -191,6 +191,28 @@ float g_move_latch_stick = 0.0f;   // the stick's angle when the hold began
 constexpr float kMoveLatchSteerDeg = 50.0f;
 constexpr float kMoveLatchEaseDeg = 12.0f;
 
+/* Quick turn (fork): the stick held towards the camera (within this of
+ * straight down) and then run pressed swings the camera round behind her over
+ * these ticks, and her heading is held, not eased, so the stick still held
+ * down keeps her running the new way.  Run already held when the stick came
+ * down does nothing: she runs towards the camera as always. */
+constexpr float kQuickTurnDownDeg = 45.0f;
+constexpr int   kQuickTurnTicks = 10;
+int   g_qt_down_prev = 0;        // the stick pointed towards the camera last tick
+int   g_qt_run_prev = 1;         // run was held last tick
+int   g_qt_ticks = 0;            // ticks left of the camera's swing
+float g_qt_step = 0.0f;          // its turn per tick
+int   g_move_quick = 0;          // the held heading is a quick turn's: kept, not eased
+
+/* L3 run (fork): which buttons stand in for the run button. */
+constexpr unsigned short kPadL3 = 0x0200;      // FF2-internal bit (sdk/libpad.cpp)
+constexpr int kL3ToggleIdleReads = 8;          // stick let go this long ends a toggle
+int g_l3_prev = 0;               // L3 as last read
+int g_l3_toggle = 0;             // toggle mode: running
+int g_l3_toggle_before = 0;      // the toggle when this L3 press began
+int g_l3_chord = 0;              // R3 joined this L3 press: the overlay's shortcut
+int g_l3_idle = 0;               // reads with the stick let go
+
 /* Where the player was when this camera last had the screen. */
 int   g_resume_valid = 0;
 float g_resume_pos[3];
@@ -519,7 +541,7 @@ void UpdateRecenter(const PLYR_WRK *plyr)
 
 void AutoFollow(const PLYR_WRK *plyr)
 {
-    if (!g_set.auto_follow || g_recenter || g_guide_ticks > 0 ||
+    if (!g_set.auto_follow || g_recenter || g_guide_ticks > 0 || g_qt_ticks > 0 ||
         g_look_idle < kAutoFollowDelay)
     {
         return;
@@ -783,7 +805,7 @@ void UpdateMoveReference(float stock_yaw, int stick_held, float stick_angle)
         /* Steered a new way: the camera on screen decides it now. */
         g_move_latched = 0;
     }
-    else if (g_move_latched && g_active)
+    else if (g_move_latched && g_active && !g_move_quick)
     {
         /* Back on this camera with the stick still held (through a door, out
          * of an event or a search): ease onto this camera's heading rather
@@ -802,8 +824,61 @@ void UpdateMoveReference(float stock_yaw, int stick_held, float stick_angle)
     if (!g_move_latched)
     {
         g_move_ref = reference;
+        g_move_quick = 0;
     }
     g_move_src_prev = source;
+}
+
+/* The quick turn's start: her heading held where the stick sends her now, and
+ * the camera swung onto it, the way the stick leans deciding the side. */
+void StartQuickTurn(float stick_angle)
+{
+    const float heading = Wrap(g_move_ref + stick_angle);
+    g_move_latched = 1;
+    g_move_quick = 1;
+    g_move_latch_stick = stick_angle;
+    g_qt_step = Wrap(heading - g_yaw) / (float)kQuickTurnTicks;
+    g_qt_ticks = kQuickTurnTicks;
+    g_recenter = 0;
+    g_guide_ticks = 0;
+}
+
+/* Down first, then run: a press of run this tick with the stick already
+ * pointing towards the camera last tick.  Every tick from the camera, with
+ * the walking stick read directly: pulling the stick back starts a turn, and
+ * the walk code is not run while it plays, which is just when run comes. */
+void CheckQuickTurn(const PLYR_WRK *plyr)
+{
+    const float angle = GetStickRot(2);
+    const int stick = angle != GET_STICK_ROT_NONE && !IsLockTblOn(3);
+    const int run = !IsPadLocked(0) && (pad_wrk[0].held & pad_key[PAD_KEY_02]) != 0;
+    const int down = stick && fabsf(Wrap(angle - kPi)) <= Deg(kQuickTurnDownDeg);
+    if (g_set.quick_turn && down && g_qt_down_prev && run && !g_qt_run_prev &&
+        g_qt_ticks == 0 && PlayerInOrdinaryControl(plyr))
+    {
+        StartQuickTurn(angle);
+    }
+    g_qt_down_prev = down;
+    g_qt_run_prev = run;
+}
+
+/* The camera's swing, a step a tick; the right stick, the mouse or R3 takes
+ * over at once. */
+void UpdateQuickTurn(int looked)
+{
+    if (g_qt_ticks <= 0)
+    {
+        return;
+    }
+    if (looked || g_recenter)
+    {
+        g_qt_ticks = 0;
+        return;
+    }
+    g_yaw = Wrap(g_yaw + g_qt_step);
+    g_pitch += (Deg(kDefaultPitchDeg) - g_pitch) * 0.3f;
+    ClampPitch();
+    g_qt_ticks--;
 }
 
 } // namespace
@@ -824,6 +899,8 @@ void ReiPan_OverShoulderDefaults(ReiPan_OverShoulderSettings *out)
     out->fov_deg = 60.0f;
     out->sensitivity = 1.0f;
     out->smoothing = 0.3f;
+    out->quick_turn = 1;
+    out->l3_run = REIPAN_L3_RUN_OFF;
 }
 
 void ReiPan_OverShoulderGetSettings(ReiPan_OverShoulderSettings *out)
@@ -852,6 +929,11 @@ void ReiPan_OverShoulderSetSettings(const ReiPan_OverShoulderSettings *in)
     s.sensitivity =
         Clamp(isfinite(s.sensitivity) ? s.sensitivity : 1.0f, 0.25f, 3.0f);
     s.smoothing = Clamp(isfinite(s.smoothing) ? s.smoothing : 0.3f, 0.0f, 0.8f);
+    s.quick_turn = s.quick_turn ? 1 : 0;
+    if (s.l3_run < REIPAN_L3_RUN_OFF || s.l3_run >= REIPAN_L3_RUN_COUNT)
+    {
+        s.l3_run = REIPAN_L3_RUN_OFF;
+    }
     ReiPan_OverShoulderSetEnabled(s.enabled);
     g_set = s;
 }
@@ -1006,13 +1088,18 @@ void ReiPan_OverShoulderCameraCtrl(void)
 
     if (PlayerInOrdinaryControl(plyr))
     {
+        CheckQuickTurn(plyr);
         const int looked = UpdateLook();
         UpdateRecenter(plyr);
+        UpdateQuickTurn(looked);
         UpdateGuide(looked);
         AutoFollow(plyr);
     }
     else
     {
+        g_qt_ticks = 0;
+        g_qt_down_prev = 0;
+        g_qt_run_prev = 1;
         UpdateGuide(0);
         if (g_look_idle < 100000)
         {
@@ -1063,6 +1150,7 @@ int ReiPan_OverShoulderMoveYaw(float stock_yaw, int stick_held, float stick_angl
     if (!g_set.enabled)
     {
         g_move_latched = 0;
+        g_move_quick = 0;
         g_move_src_prev = -1;
         return 0;
     }
@@ -1073,6 +1161,70 @@ int ReiPan_OverShoulderMoveYaw(float stock_yaw, int stick_held, float stick_angl
     }
     *yaw = g_move_ref;
     return 1;
+}
+
+unsigned short ReiPan_OverShoulderRunPadBits(unsigned short held, unsigned char lx,
+                                             unsigned char ly)
+{
+    EnsureSettings();
+    const int l3 = (held & kPadL3) != 0;
+    const int r3 = (held & kPadR3) != 0;
+    const int press = l3 && !g_l3_prev;
+    g_l3_prev = l3;
+
+    /* Only in her ordinary walking with this camera on: not the Camera
+     * Obscura (L3 zooms out there), a menu or a script's hold. */
+    const PLYR_WRK *plyr = Player();
+    if (!g_set.enabled || g_set.l3_run == REIPAN_L3_RUN_OFF || plyr == nullptr ||
+        !PlayerInOrdinaryControl(plyr) || (plyr->flags & PLYR_FLG_800000) != 0 ||
+        IsPadLocked(0))
+    {
+        g_l3_toggle = 0;
+        g_l3_chord = 0;
+        g_l3_idle = 0;
+        return 0;
+    }
+
+    if (press)
+    {
+        g_l3_toggle_before = g_l3_toggle;
+        g_l3_chord = r3;
+        if (!r3 && g_set.l3_run == REIPAN_L3_RUN_TOGGLE)
+        {
+            g_l3_toggle = !g_l3_toggle;
+        }
+    }
+    if (l3 && r3 && !g_l3_chord)
+    {
+        /* R3 joined it: L3 with R3 is the overlay's shortcut on the PS5, not
+         * a run, so take the click back. */
+        g_l3_chord = 1;
+        g_l3_toggle = g_l3_toggle_before;
+    }
+    if (!l3)
+    {
+        g_l3_chord = 0;
+    }
+
+    /* Moving: the left stick pushed (as PlyrGetStickAngle counts it) or the
+     * d-pad held.  Running on the spot is not a modern sprint. */
+    const float dx = (float)lx - 128.0f;
+    const float dy = (float)ly - 128.0f;
+    const int moving = dx * dx + dy * dy > 30.0f * 30.0f || (held & 0xf000) != 0;
+    if (g_l3_toggle && !moving)
+    {
+        if (++g_l3_idle >= kL3ToggleIdleReads)
+        {
+            g_l3_toggle = 0;
+        }
+    }
+    else
+    {
+        g_l3_idle = 0;
+    }
+
+    const int run = g_set.l3_run == REIPAN_L3_RUN_HOLD ? (l3 && !g_l3_chord) : g_l3_toggle;
+    return run && moving ? (unsigned short)(pad_key[PAD_KEY_02] & 0xffff) : 0;
 }
 
 void ReiPan_OverShoulderFinderStart(float *facing, float *pitch)

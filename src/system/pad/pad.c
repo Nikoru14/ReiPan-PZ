@@ -13,6 +13,7 @@
 #include <stdlib.h>                     // abs
 #include <libpad.h>
 #include "reipan/gameplay/reipan_mouse_actions.h"   // PC: the mouse in play
+#include "reipan/gameplay/reipan_over_shoulder.h"   // PC: L3 run
 
 // ──────────────────────────────────────────────────────────────────────
 // Callees in runs whose file is not settled yet (unassigned@ in tus.json).
@@ -374,6 +375,9 @@ static void PadReadFunc(PAD_WRK *pw)
         // the edges are taken so they make presses like the pad's.
         if (pw->port == 0)
             pw->held |= ReiPan_MouseActionPadBits();
+        // PC (fork): L3 run, as the run button, before the edges too.
+        if (pw->port == 0)
+            pw->held |= ReiPan_OverShoulderRunPadBits(pw->held, pw->analog[2], pw->analog[3]);
 
         btn     = pw->held;
         trg     = btn & (pw->old ^ btn);

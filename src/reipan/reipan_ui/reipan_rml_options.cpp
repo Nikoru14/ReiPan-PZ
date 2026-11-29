@@ -9,6 +9,7 @@
 #include "../io/reipan_game_mouse.h"
 #include "../io/reipan_gyro.h"
 #include "../io/reipan_haptics.h"
+#include "sdk/iop_voice.h"               // ReiPan_VoiceSetSurround
 
 #include "outgame/option.h"             // GetOptionWrk, OptionInit, OptionApplySound
 
@@ -344,6 +345,32 @@ Page AudioPage()
     Page page{"audio", "Audio", {}};
     std::vector<Row> &rows = page.rows;
 
+#ifdef __PROSPERO__
+    /* 5.1 is the port's (reipan.ini [audio]); stereo and mono the game's. */
+    rows.push_back(Choice(
+        "Sound output",
+        Fixed("Stereo, or both speakers carrying the same mix. 5.1 surround: "
+              "sounds in the room come from the front or the rear speakers by "
+              "where they are around the camera, and the room's echo fills the "
+              "rears; music and voices stay in front. Set the PS5's audio "
+              "output to 5.1 too (Bitstream (Dolby) over HDMI ARC)."),
+        {"Stereo", "Mono", "5.1 surround"},
+        [] {
+            return reipan_config.audio_surround != 0 ? 2
+                                                     : GameOptions().mono != 0 ? 1 : 0;
+        },
+        [](int value) {
+            const int surround = value == 2 ? 1 : 0;
+            GameOptions().mono = (u_char)(value == 1 ? 1 : 0);
+            OptionApplySound();
+            if (surround != reipan_config.audio_surround)
+            {
+                reipan_config.audio_surround = surround;
+                ReiPan_VoiceSetSurround(surround);
+                ReiPan_ConfigSave();
+            }
+        }));
+#else
     rows.push_back(Choice(
         "Sound output", Fixed("Stereo, or both speakers carrying the same mix."),
         {"Stereo", "Mono"}, [] { return GameOptions().mono != 0 ? 1 : 0; },
@@ -351,6 +378,7 @@ Page AudioPage()
             GameOptions().mono = (u_char)mono;
             OptionApplySound();
         }));
+#endif
     rows.push_back(Slider(
         "Sound effects", Fixed("The level of the game's sound effects."),
         0.0f, (float)kVolumeSteps, 1.0f,

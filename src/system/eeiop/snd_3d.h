@@ -96,6 +96,10 @@ SND_3D_WRK *Snd3DCreateWrk(const SND_3D_SET *set);              // FF3 0x0026ed1
 void        snd3DSetSET(SND_3D_WRK *s3d, const SND_3D_SET *set);        // FF3 0x0026ed80
 void        Snd3DSetPosition(SND_3D_WRK *s3d, float *pos);      // FF3 0x0026ede0
 void        Snd3DGetVal(void *s3d, VOLSET *volset, short *pitch);       // FF3 0x0026ee10: a SND_3D_WRK
+
+// PC: tell the mixer how far behind the listener the source of one SPU voice
+// is (hndl a SND_3D_WRK, or NULL for none), for 5.1 output. Not in the ROM.
+void        ReiPan_Snd3DSurround(int core, int voice, const void *hndl);
 float       GetLenDirection(float *velocity, float *unit_dir);  // FF3 0x0026ee30: signed speed along unit_dir
 void        Snd3DSetCalcFunc(SND_3D_CALC_FUNC func);            // FF3 0x0026f178: no caller in the ROM
 void        Snd3DMain(void);                                    // FF3 0x0026f288: per frame, from SndMain

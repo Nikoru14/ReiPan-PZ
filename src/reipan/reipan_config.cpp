@@ -190,6 +190,7 @@ ReiPan_Config reipan_config = {
     },
     /* Up on a first run, so the settings are there to be found. */
     /* .overlay_menu_bar = */ 1,
+    /* .audio_surround   = */ 0,
 };
 
 namespace
@@ -1138,6 +1139,25 @@ void LoadInputBindings()
     }
 }
 
+
+/* [audio]: 5.1 output, the PS5 build's only. */
+std::string AudioSection()
+{
+#ifdef __PROSPERO__
+    return std::string(
+        "\n[audio]\n"
+        "; 1: 5.1 surround -- sounds placed in the room come from the front or\n"
+        ";   the rear speakers by where they are relative to the camera, and the\n"
+        ";   room's reverb fills the rears.  Music and voices stay on the fronts.\n"
+        ";   0: stereo, as the PS2.  The console needs its own audio output set\n"
+        ";   to 5.1 (or Bitstream (Dolby) over HDMI ARC).\n"
+        "surround = ") +
+        std::to_string(reipan_config.audio_surround != 0 ? 1 : 0) + "\n";
+#else
+    return std::string();
+#endif
+}
+
 /* One source as text, or "none" for an empty slot. */
 std::string InputSourceText(const ReiPan_InputSource &src)
 {
@@ -1411,6 +1431,10 @@ static void ConfigLoadOnce(void)
     ReadInt("profiler", "summary", &reipan_config.profiler_summary);
     ReadInt("profiler", "fps_only", &reipan_config.profiler_fps_only);
     ReadInt("overlay", "menu_bar", &reipan_config.overlay_menu_bar);
+#ifdef __PROSPERO__
+    ReadInt("audio", "surround", &reipan_config.audio_surround);
+    reipan_config.audio_surround = reipan_config.audio_surround != 0 ? 1 : 0;
+#endif
 
     ReiPan_ConfigCamera *cam = &reipan_config.camera;
     ReadInt("over_shoulder_camera", "enabled", &cam->over_shoulder);
@@ -1724,7 +1748,7 @@ int ReiPan_ConfigSave(void)
         "\n[overlay]\n"
         "; The menu bar F1 shows and hides, as it was left.\n"
         "menu_bar = " + std::to_string(reipan_config.overlay_menu_bar != 0 ? 1 : 0) +
-        "\n";
+        "\n" + AudioSection();
     const std::string title_section = TitleText();
 
     auto format = [r, &input_section, &camera_section,

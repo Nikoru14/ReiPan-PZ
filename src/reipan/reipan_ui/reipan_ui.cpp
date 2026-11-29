@@ -16,6 +16,11 @@
 #include "../io/reipan_game_mouse.h"
 #include "../io/reipan_gyro.h"
 #include "../io/reipan_haptics.h"
+#ifdef __PROSPERO__
+#include "../io/reipan_log.h"
+#include "../reipan_ps5.h"
+#include "sdk/iop_voice.h"
+#endif
 
 #include <imgui.h>
 #include <imgui_impl_sdl3.h>
@@ -60,6 +65,7 @@ bool g_show_controls;
 bool g_show_data_folder;
 bool g_show_warp;
 bool g_show_events;
+bool g_show_speaker_test;
 bool g_pause_performance_history;
 bool g_follow_performance_history = true;
 ReiPanUi::PerformanceStats g_performance_stats{};
@@ -3005,6 +3011,161 @@ void DrawDiagnosticsMenu()
     ImGui::EndMenu();
 }
 
+#ifdef __PROSPERO__
+/* The 5.1 speaker test (reipan_ps5.cpp): which AudioOut slot reaches which
+ * speaker.  A window of its own so it stays up while the test plays, with a
+ * row per slot to play it alone and note what was heard; the notes go to the
+ * log. */
+const char *const kSpeakerAnswers[] = {
+    "-", "Front left", "Front right", "Centre", "Sub only (thump)",
+    "Rear left", "Rear right", "Side left", "Side right",
+    "Nothing", "Several / everywhere",
+};
+int g_speaker_answers[2][8];
+int g_speaker_format_pick; /* 0: format 2, 1: format 6 */
+
+void LogSpeakerAnswers()
+{
+    for (int f = 0; f < 2; ++f)
+    {
+        SDL_Log("PS5 speaker test results, format %d:", f == 0 ? 2 : 6);
+        for (int slot = 0; slot < 8; ++slot)
+        {
+            SDL_Log("  slot %d (%d beeps): %s", slot, slot + 1,
+                    kSpeakerAnswers[g_speaker_answers[f][slot]]);
+        }
+    }
+    ReiPan_LogFlush();
+}
+
+void DrawSpeakerTestWindow()
+{
+    if (!g_show_speaker_test)
+    {
+        return;
+    }
+    ImGui::SetNextWindowSize(ImVec2(820.0f, 0.0f), ImGuiCond_FirstUseEver);
+    if (!ImGui::Begin("Speaker test (5.1)", &g_show_speaker_test))
+    {
+        ImGui::End();
+        return;
+    }
+    /* A little larger than the rest of the overlay: it is read from the sofa. */
+    const float base = ImGui::GetStyle().FontSizeBase;
+    ImGui::PushFont(nullptr, base * 1.3f);
+
+    int format = 0, slot = -1, solo = -1, open_result = 0;
+    const bool running =
+        ReiPan_Ps5SpeakerTestStatus(&format, &slot, &solo, &open_result) != 0;
+
+    ImGui::TextWrapped("Each slot beeps its number plus one: slot 0 once, slot 7 "
+                       "eight times. Note where each one comes from. Turn off the "
+                       "soundbar's upmixing (Standard / Direct) first. The game's "
+                       "sound is paused while this plays.");
+    ImGui::TextDisabled("The game's own sound is mixed in %s (Settings > Audio > "
+                        "Sound output).",
+                        ReiPan_VoiceSurroundActive() ? "5.1" : "stereo");
+    ImGui::Separator();
+
+    ImGui::TextUnformatted("Format:");
+    ImGui::SameLine();
+    ImGui::RadioButton("2 (S16 8ch)", &g_speaker_format_pick, 0);
+    ImGui::SameLine();
+    ImGui::RadioButton("6 (S16 8ch STD)", &g_speaker_format_pick, 1);
+    const int pick = g_speaker_format_pick == 0 ? 2 : 6;
+
+    if (ImGui::Button("Play every slot in turn"))
+    {
+        ReiPan_Ps5SpeakerTestStart(pick, -1);
+    }
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!running);
+    if (ImGui::Button("Stop"))
+    {
+        ReiPan_Ps5SpeakerTestStop();
+    }
+    ImGui::EndDisabled();
+
+    /* What is playing, large enough to read from the sofa. */
+    ImGui::PushFont(nullptr, base * 2.4f);
+    if (running && slot >= 0)
+    {
+        ImGui::TextColored(ImVec4(0.45f, 0.85f, 1.0f, 1.0f),
+                           "Format %d  -  slot %d  -  %d beep%s%s", format, slot,
+                           slot + 1, slot == 0 ? "" : "s",
+                           solo >= 0 ? "  (repeating)" : "");
+    }
+    else if (running)
+    {
+        ImGui::TextUnformatted("Opening...");
+    }
+    else if (open_result < 0)
+    {
+        ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f),
+                           "Format %d failed: 0x%08x", format, (unsigned)open_result);
+    }
+    else
+    {
+        ImGui::TextDisabled("Stopped");
+    }
+    ImGui::PopFont();
+    ImGui::Separator();
+
+    constexpr ImGuiTableFlags kFlags = ImGuiTableFlags_Borders |
+                                       ImGuiTableFlags_RowBg |
+                                       ImGuiTableFlags_SizingStretchProp;
+    if (ImGui::BeginTable("##speaker_slots", 4, kFlags))
+    {
+        ImGui::TableSetupColumn("Slot", ImGuiTableColumnFlags_WidthFixed);
+        ImGui::TableSetupColumn("Play alone", ImGuiTableColumnFlags_WidthFixed);
+        ImGui::TableSetupColumn("Format 2: heard from");
+        ImGui::TableSetupColumn("Format 6: heard from");
+        ImGui::TableHeadersRow();
+        for (int i = 0; i < 8; ++i)
+        {
+            ImGui::PushID(i);
+            ImGui::TableNextRow();
+            if (running && slot == i)
+            {
+                ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg1,
+                                       IM_COL32(40, 110, 160, 160));
+            }
+            ImGui::TableNextColumn();
+            ImGui::Text("%d  (%d beep%s)", i, i + 1, i == 0 ? "" : "s");
+            ImGui::TableNextColumn();
+            if (ImGui::SmallButton(running && solo == i && format == pick ? "Playing" : "Play"))
+            {
+                ReiPan_Ps5SpeakerTestStart(pick, i);
+            }
+            for (int f = 0; f < 2; ++f)
+            {
+                ImGui::TableNextColumn();
+                ImGui::SetNextItemWidth(-FLT_MIN);
+                ImGui::PushID(f);
+                ImGui::Combo("##heard", &g_speaker_answers[f][i], kSpeakerAnswers,
+                             IM_ARRAYSIZE(kSpeakerAnswers));
+                ImGui::PopID();
+            }
+            ImGui::PopID();
+        }
+        ImGui::EndTable();
+    }
+
+    if (ImGui::Button("Save answers to the log"))
+    {
+        LogSpeakerAnswers();
+        ReiPan_Ps5Notify("Speaker test answers written to reipan.log");
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Clear answers"))
+    {
+        std::memset(g_speaker_answers, 0, sizeof(g_speaker_answers));
+    }
+    ImGui::PopFont();
+    ImGui::End();
+}
+#endif
+
 /*
  * The Debug menu: what is there to measure the port or check it against
  * itself rather than to play with -- the profiler and its pacing harness, the
@@ -3108,6 +3269,10 @@ void DrawDebugMenu()
                           "(reipan/debug/reipan_events.cpp).");
     }
 
+#ifdef __PROSPERO__
+    ImGui::Separator();
+    ImGui::MenuItem("Speaker test (5.1)...", nullptr, &g_show_speaker_test);
+#endif
     ImGui::EndMenu();
 }
 
@@ -3899,6 +4064,9 @@ void Draw()
     ReiPanUiSaves::Draw(g_window);
     ReiPan_WarpDrawWindow(&g_show_warp);
     ReiPan_EventsDrawWindow(&g_show_events);
+#ifdef __PROSPERO__
+    DrawSpeakerTestWindow();
+#endif
     ReiPanUiTitle::Draw();
     if (!g_show_performance_summary)
     {

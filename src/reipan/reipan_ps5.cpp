@@ -22,6 +22,7 @@
 #include <SDL3/SDL_timer.h>
 
 #include <algorithm>
+#include <cmath>
 #include <atomic>
 #include <cerrno>
 #include <cstdarg>
@@ -793,6 +794,165 @@ extern "C" void ReiPan_Ps5InstallCrashHandler(void)
         sigaction(signal_number, &action, nullptr);
     }
     std::set_terminate(TerminateHandler);
+}
+
+/* ---- Speaker test (diagnostic, for 5.1 output) -------------------------
+ *
+ * Opens an 8-channel AudioOut port beside the game's stereo one and beeps
+ * its slots, slot N with N+1 beeps, so the speaker that answers can be named
+ * by ear without looking at the screen: either every slot in turn, or one
+ * slot over and over.  Each beep is 600 Hz with 70 Hz under it, so the LFE
+ * slot (high-passed out of the mains, low-passed into the subwoofer) is still
+ * heard as a thump.  The game's own sound is paused while it runs. */
+extern "C" int sceAudioOutInit(void);
+extern "C" int sceAudioOutOpen(int32_t user, int32_t type, int32_t index, uint32_t grain,
+                               uint32_t rate, uint32_t format);
+extern "C" int sceAudioOutOutput(int32_t port, const void *samples);
+extern "C" int sceAudioOutClose(int32_t port);
+
+namespace
+{
+constexpr int kSpkGrain = 256;
+constexpr int kSpkRate = 48000;
+std::atomic<int> g_spk_running{0};
+std::atomic<int> g_spk_stop{0};
+std::atomic<int> g_spk_slot{-1};
+std::atomic<int> g_spk_solo{-1};
+std::atomic<int> g_spk_format{0};
+std::atomic<int> g_spk_open_result{0};
+
+/* One slot's beeps and the pause after them; false once asked to stop. */
+bool SpeakerTestPlaySlot(int port, int slot, int16_t *grain, double &phase_hi, double &phase_lo)
+{
+    const int beep = kSpkRate * 150 / 1000;
+    const int period = beep + kSpkRate * 150 / 1000;
+    const int pause = kSpkRate * 1200 / 1000;
+    const int ramp = kSpkRate / 200; /* 5 ms, so the beeps do not click */
+    const double two_pi = 6.283185307179586;
+    const int beeping = (slot + 1) * period;
+
+    for (int t = 0; t < beeping + pause; t += kSpkGrain)
+    {
+        if (g_spk_stop.load())
+        {
+            return false;
+        }
+        std::memset(grain, 0, sizeof(int16_t) * kSpkGrain * 8);
+        for (int i = 0; i < kSpkGrain; ++i)
+        {
+            const int at = t + i;
+            const int in_beep = at % period;
+            if (at < beeping && in_beep < beep)
+            {
+                double env = 1.0;
+                if (in_beep < ramp)
+                    env = (double)in_beep / ramp;
+                else if (beep - in_beep < ramp)
+                    env = (double)(beep - in_beep) / ramp;
+                const double v = 0.30 * std::sin(phase_hi) + 0.30 * std::sin(phase_lo);
+                grain[i * 8 + slot] = (int16_t)(v * env * 32767.0);
+            }
+            phase_hi += two_pi * 600.0 / kSpkRate;
+            phase_lo += two_pi * 70.0 / kSpkRate;
+            if (phase_hi > two_pi)
+                phase_hi -= two_pi;
+            if (phase_lo > two_pi)
+                phase_lo -= two_pi;
+        }
+        sceAudioOutOutput(port, grain);
+    }
+    return true;
+}
+
+int SpeakerTestThread(void *)
+{
+    const int format = g_spk_format.load();
+    const int solo = g_spk_solo.load();
+    const int init = sceAudioOutInit();
+    const int port = sceAudioOutOpen(0xff, 0, 0, kSpkGrain, kSpkRate, (uint32_t)format);
+    g_spk_open_result.store(port);
+    SDL_Log("PS5 speaker test: format %d, %s, sceAudioOutInit 0x%08x, sceAudioOutOpen 0x%08x",
+            format, solo < 0 ? "every slot" : "one slot", (unsigned)init, (unsigned)port);
+    ReiPan_LogFlush();
+    if (port < 0)
+    {
+        ReiPan_Ps5Notify("Speaker test: format %d failed to open (0x%08x)", format, (unsigned)port);
+        g_spk_running.store(0);
+        return 0;
+    }
+
+    ReiPan_VoiceSetPaused(1);
+    static int16_t grain[kSpkGrain * 8];
+    double phase_hi = 0.0, phase_lo = 0.0;
+    bool going = true;
+    while (going)
+    {
+        for (int slot = solo < 0 ? 0 : solo; going && slot < (solo < 0 ? 8 : solo + 1); ++slot)
+        {
+            g_spk_slot.store(slot);
+            SDL_Log("PS5 speaker test: format %d, slot %d (%d beeps)", format, slot, slot + 1);
+            going = SpeakerTestPlaySlot(port, slot, grain, phase_hi, phase_lo);
+        }
+        ReiPan_LogFlush();
+    }
+
+    std::memset(grain, 0, sizeof(grain));
+    sceAudioOutOutput(port, grain);
+    sceAudioOutOutput(port, nullptr);
+    sceAudioOutClose(port);
+    ReiPan_VoiceSetPaused(0);
+    g_spk_slot.store(-1);
+    SDL_Log("PS5 speaker test: stopped");
+    ReiPan_LogFlush();
+    g_spk_running.store(0);
+    return 0;
+}
+} // namespace
+
+extern "C" void ReiPan_Ps5SpeakerTestStop(void)
+{
+    g_spk_stop.store(1);
+}
+
+extern "C" void ReiPan_Ps5SpeakerTestStart(int format, int slot)
+{
+    /* A new request replaces the one playing: the thread checks for a stop
+     * once a grain (about 5 ms), so this wait is short. */
+    if (g_spk_running.load() != 0)
+    {
+        g_spk_stop.store(1);
+        for (int i = 0; i < 100 && g_spk_running.load() != 0; ++i)
+        {
+            SDL_Delay(5);
+        }
+        if (g_spk_running.load() != 0)
+        {
+            return;
+        }
+    }
+    g_spk_running.store(1);
+    g_spk_stop.store(0);
+    g_spk_slot.store(-1);
+    g_spk_solo.store(slot >= 0 && slot < 8 ? slot : -1);
+    g_spk_format.store(format);
+    g_spk_open_result.store(0);
+    if (SDL_Thread *thread = ReiPan_SdlThreadCreate(SpeakerTestThread, "speaker-test", nullptr))
+    {
+        SDL_DetachThread(thread);
+    }
+    else
+    {
+        g_spk_running.store(0);
+    }
+}
+
+extern "C" int ReiPan_Ps5SpeakerTestStatus(int *format, int *slot, int *solo, int *open_result)
+{
+    if (format) *format = g_spk_format.load();
+    if (slot) *slot = g_spk_slot.load();
+    if (solo) *solo = g_spk_solo.load();
+    if (open_result) *open_result = g_spk_open_result.load();
+    return g_spk_running.load();
 }
 
 #endif /* __PROSPERO__ */

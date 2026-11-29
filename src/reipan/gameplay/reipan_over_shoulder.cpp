@@ -212,6 +212,8 @@ int g_l3_toggle = 0;             // toggle mode: running
 int g_l3_toggle_before = 0;      // the toggle when this L3 press began
 int g_l3_chord = 0;              // R3 joined this L3 press: the overlay's shortcut
 int g_l3_idle = 0;               // reads with the stick let go
+int g_real_run_prev = 0;         // the run button itself, before L3 run adds to it
+int g_real_run_press = 0;        // ...pressed on the last read
 
 /* Where the player was when this camera last had the screen. */
 int   g_resume_valid = 0;
@@ -853,7 +855,10 @@ void CheckQuickTurn(const PLYR_WRK *plyr)
     const int stick = angle != GET_STICK_ROT_NONE && !IsLockTblOn(3);
     const int run = !IsPadLocked(0) && (pad_wrk[0].held & pad_key[PAD_KEY_02]) != 0;
     const int down = stick && fabsf(Wrap(angle - kPi)) <= Deg(kQuickTurnDownDeg);
-    if (g_set.quick_turn && down && g_qt_down_prev && run && !g_qt_run_prev &&
+    /* A press of run, or of the run button itself while L3 run already
+     * holds it (running with L3, the stick pulled back, then Square). */
+    const int pressed = (run && !g_qt_run_prev) || (g_real_run_press && !IsPadLocked(0));
+    if (g_set.quick_turn && down && g_qt_down_prev && pressed &&
         g_qt_ticks == 0 && PlayerInOrdinaryControl(plyr))
     {
         StartQuickTurn(angle);
@@ -1167,6 +1172,9 @@ unsigned short ReiPan_OverShoulderRunPadBits(unsigned short held, unsigned char 
                                              unsigned char ly)
 {
     EnsureSettings();
+    const int real_run = (held & pad_key[PAD_KEY_02]) != 0;
+    g_real_run_press = real_run && !g_real_run_prev;
+    g_real_run_prev = real_run;
     const int l3 = (held & kPadL3) != 0;
     const int r3 = (held & kPadR3) != 0;
     const int press = l3 && !g_l3_prev;

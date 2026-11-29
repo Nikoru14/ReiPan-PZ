@@ -46,40 +46,90 @@ files beside the executable or above it is found without asking.
 
 ## Over-the-shoulder camera
 
-An optional modern camera in place of the game's fixed angles: **Options →
-Camera → Camera view → Over the shoulder** (or the overlay's **Settings →
-Camera**). It follows the player from behind and beside her:
+An optional modern camera in place of the game's fixed angles. It hangs behind
+and beside the player and follows her through the house. Turn it on in
+**Options → Camera → Camera view → Over the shoulder**, or the overlay's
+**Settings → Camera**. It is off by default; the fixed angles are the game as
+it was made.
 
-- The right stick turns it, and R3 puts it back behind her. The left stick walks
-  the way it is pushed, as the camera sees it, whatever the Player controls
-  option says.
-- It collides with the rooms and furniture as they are drawn. It looks over a
-  low table, stops short of a wall or a closed door, and looks past ropes,
-  poles and candles.
-- Raising the Camera Obscura opens the viewfinder where the camera was looking.
-- **Quick turn** (on by default): with the left stick held towards the camera,
-  press run, and the camera swings round behind her while she keeps running
-  that way. Holding run before pulling the stick back just runs towards the
-  camera, as before.
-- **L3 run** (off by default): clicking the left stick runs too, and the run
-  button still does. **Hold** runs while L3 is held; **Toggle** starts running
-  on a click and stops when the stick is let go or on another click. It only
-  works with this camera on. L3 still zooms out in the Camera Obscura, and L3
-  with R3 still opens the overlay on the PS5.
-- **Scare camera** decides what happens when the game cuts to an event camera
-  while you can still walk (a ghost appearing, something to look at, the
-  dream's graveyard path):
-  - **Guided** (the default) stays over the shoulder and turns once towards
-    what the event's shot frames. The right stick or mouse takes over at once.
-  - **Original** plays the game's own shot.
-  - **Off** stays over the shoulder and turns nowhere.
-- Events that take control away, the viewfinder, crawling, ladders and the
-  damage and death shots still play as the game made them. The camera picks up
-  again afterwards.
+### Looking and walking
 
-Distance, height, shoulder, field of view, look speed and smoothing are on the
-same page and saved under `[over_shoulder_camera]` in `reipan.ini`. The
-overlay's menu also shows what the collision is doing.
+- **Right stick** turns the camera; the mouse does too (see [Mouse](#mouse)).
+  **R3** swings it back behind her.
+- **Left stick** walks her the way it is pushed, as the camera sees it,
+  whatever the game's Player controls option says.
+- **Follow behind** (on by default): while she walks and the right stick is
+  idle, the camera drifts back behind her. It follows her turns left and right
+  but leaves her alone when she walks towards the camera, so you can still run
+  back towards it.
+- **Camera cuts keep your direction.** When the view changes under you (a
+  door, an event shot, a search, the Camera Obscura going down), a held stick
+  keeps her walking the way she was. Steering the stick more than 50 degrees,
+  or letting go, hands the direction to the camera on screen; back on this
+  camera with the stick still held, the direction eases onto it in about half
+  a second.
+- **Quick turn** (on by default): hold the left stick towards the camera,
+  **then** press run. The camera swings round behind her and she keeps running
+  that way while the stick stays held. The order matters: run already held when
+  you pull the stick back just runs towards the camera, as before. While L3 run
+  is running, a press of Square itself still quick-turns. The right stick, the
+  mouse or R3 takes over the swing at once.
+- **L3 run** (off by default): clicking the left stick runs too, and Square
+  still does.
+  - **Hold** runs while L3 is held.
+  - **Toggle** starts running on a click; letting go of the stick, or another
+    click, stops it.
+  - It only works with this camera on, and only while she walks freely. L3
+    still zooms out in the Camera Obscura, and L3 with R3 still opens the
+    overlay on the PS5.
+
+### What it sees
+
+- **Collision:** it collides with the rooms and furniture as they are drawn.
+  It looks over a low table, stops short of a wall or a closed door, and looks
+  past ropes, poles and candles. The overlay's camera menu shows what it hit.
+- **Coming back:** after another camera has had the screen, it returns to the
+  angle you left it at if she is still standing where she was and facing the
+  same way; otherwise it settles behind her. Lowering the viewfinder, or an
+  event shot that ends near her, blends back rather than cutting.
+- **The Camera Obscura:** raising it opens the viewfinder where the camera was
+  looking, and the camera stays over the shoulder while it goes up and down.
+
+### Events: the Scare camera
+
+When the game cuts to an event camera while you can still walk (a ghost
+appearing, something to look at, the dream's graveyard path), **Scare camera**
+decides what happens:
+
+- **Guided** (the default) stays over the shoulder and turns once towards what
+  the event's shot frames. The right stick or mouse takes over at once.
+- **Original** plays the game's own shot.
+- **Off** stays over the shoulder and turns nowhere.
+
+Events that take control away, crawling, ladders and the damage and death
+shots still play as the game made them. The camera picks up again afterwards.
+
+### Settings
+
+All on the same Options page and the overlay's **Settings → Camera**, saved
+under `[over_shoulder_camera]` in `reipan.ini`:
+
+| Setting | ini key | Default | Range |
+|---|---|---|---|
+| Camera view | `enabled` | Fixed (0) | 0 fixed, 1 over the shoulder |
+| Shoulder | `left_shoulder` | Right (0) | 0 right, 1 left |
+| Collision | `collision` | On | 0 / 1 |
+| Scare camera | `scare_camera` | `guided` | `guided`, `original`, `off` |
+| Follow behind | `auto_follow` | On | 0 / 1 |
+| Quick turn | `quick_turn` | On | 0 / 1 |
+| L3 run | `l3_run` | `off` | `off`, `hold`, `toggle` |
+| Vertical look | `invert_y` | Normal | 0 / 1, on top of the game's Point of view |
+| Distance | `distance` | 25 | 10–45 (Rei stands about 27 tall) |
+| Height | `height` | 26 | 10–32 |
+| Shoulder offset | `side` | 3.5 | 0–12 |
+| Field of view | `fov` | 60 | 35–80 degrees, vertical |
+| Look speed | `sensitivity` | 1.0 | 0.25–3 |
+| Smoothing | `smoothing` | 0.3 | 0 (rigid)–0.8 |
 
 ## Mouse
 

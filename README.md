@@ -217,10 +217,12 @@ HDR, mouse and key-binding options are left out on the console.
 On the PS5, **Settings → Audio → Sound output** has a third choice beside
 Stereo and Mono: **5.1 surround** (`surround` under `[audio]` in `reipan.ini`).
 It switches while the game runs. Set the console's own audio output to 5.1 as
-well; over HDMI ARC that means **Audio Format: Bitstream (Dolby)** and the TV
-passing the signal through. Turn off the soundbar's or receiver's upmixing,
-or it spreads the stereo mix over every speaker anyway. The PC build stays
-stereo.
+well, and have the TV pass the signal through. Over HDMI eARC, or with the
+console plugged into the receiver, choose **Audio Format: Linear PCM**: the
+5.1 mix arrives uncompressed. Plain HDMI ARC carries only stereo PCM, so
+there choose **Bitstream (Dolby)**, and the console encodes the mix as Dolby
+Digital 5.1. Turn off the soundbar's or receiver's upmixing, or it spreads
+the stereo mix over every speaker anyway. The PC build stays stereo.
 
 The game was mixed for two speakers, so 5.1 moves only what the game itself
 places in the room:

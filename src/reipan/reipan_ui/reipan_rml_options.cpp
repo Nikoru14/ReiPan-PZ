@@ -353,7 +353,8 @@ Page AudioPage()
               "sounds in the room come from the front or the rear speakers by "
               "where they are around the camera, and the room's echo fills the "
               "rears; music and voices stay in front. Set the PS5's audio "
-              "output to 5.1 too (Bitstream (Dolby) over HDMI ARC)."),
+              "output to 5.1 too: Linear PCM over HDMI eARC, Bitstream "
+              "(Dolby) over plain ARC."),
         {"Stereo", "Mono", "5.1 surround"},
         [] {
             return reipan_config.audio_surround != 0 ? 2

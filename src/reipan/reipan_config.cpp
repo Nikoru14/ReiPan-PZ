@@ -1150,7 +1150,7 @@ std::string AudioSection()
         ";   the rear speakers by where they are relative to the camera, and the\n"
         ";   room's reverb fills the rears.  Music and voices stay on the fronts.\n"
         ";   0: stereo, as the PS2.  The console needs its own audio output set\n"
-        ";   to 5.1 (or Bitstream (Dolby) over HDMI ARC).\n"
+        ";   to 5.1: Linear PCM over HDMI eARC, Bitstream (Dolby) over ARC.\n"
         "surround = ") +
         std::to_string(reipan_config.audio_surround != 0 ? 1 : 0) + "\n";
 #else

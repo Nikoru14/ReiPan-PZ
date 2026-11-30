@@ -12833,9 +12833,12 @@ void RecordFramePasses(SDL_GPUCommandBuffer *cmd,
      * A repeat present re-records the frame through another camera but takes
      * only present-dependent captures: GS copies and room glow reuse the
      * logical frame, while the viewfinder surround samples the current one.
-     * Work-frame switches still count there, though -- a work
-     * frame's draws must stay out of the frame on every present -- so the
-     * walk below sees every point and skips the reusable copies on a repeat.
+     * Work frames are drawn again on every present, though: a work frame is a
+     * picture of the window (the ghost aura's), so it has to be taken through
+     * the present's own camera.  Reused from the first present, the second of
+     * a tick pasted a picture taken through the other camera, and the ghost
+     * flickered between the two every present.  So the walk below sees every
+     * point and skips only the reusable copies on a repeat.
      */
     const size_t point_count = g_capture_points.size();
 
@@ -12844,7 +12847,7 @@ void RecordFramePasses(SDL_GPUCommandBuffer *cmd,
      * match -- and resolves that into the slot.  Only needed on a frame that
      * has one. */
     bool work_msaa_ready = true;
-    if (msaa_on && !repeat)
+    if (msaa_on)
     {
         for (const CapturePoint &point : g_capture_points)
         {
@@ -12917,7 +12920,7 @@ void RecordFramePasses(SDL_GPUCommandBuffer *cmd,
                     pass = SDL_BeginGPURenderPass(cmd, &target, 1, depth_ptr);
                 }
             }
-            else if (!repeat && work_msaa_ready &&
+            else if (work_msaa_ready &&
                      (size_t)active_work < g_capture_slots.size() &&
                      g_capture_slots[(size_t)active_work].texture != nullptr &&
                      (segment_end > segment_start || work_clear))
@@ -12976,6 +12979,33 @@ void RecordFramePasses(SDL_GPUCommandBuffer *cmd,
                 const CapturePoint &point = g_capture_points[next_point];
                 if (point.work_target != kWorkTargetNone)
                 {
+                    /* A work frame closed at the very break that opened it --
+                     * nothing was drawn into it, as when the ghost the aura
+                     * wraps is off screen -- is still cleared.  Skipped, the
+                     * slot kept the last picture of her and the aura layers
+                     * went on pasting it over the screen until she was drawn
+                     * again. */
+                    if (work_clear && active_work >= 0 &&
+                        point.work_target != active_work && work_msaa_ready &&
+                        (size_t)active_work < g_capture_slots.size() &&
+                        g_capture_slots[(size_t)active_work].texture != nullptr)
+                    {
+                        SDL_GPUTexture *slot_texture =
+                            g_capture_slots[(size_t)active_work].texture;
+                        SDL_GPUColorTargetInfo clear{};
+                        clear.texture = msaa_on ? g_work_msaa_texture : slot_texture;
+                        clear.resolve_texture = msaa_on ? slot_texture : nullptr;
+                        clear.clear_color = {0.0f, 0.0f, 0.0f, 0.0f};
+                        clear.load_op = SDL_GPU_LOADOP_CLEAR;
+                        clear.store_op = msaa_on ? SDL_GPU_STOREOP_RESOLVE_AND_STORE
+                                                 : SDL_GPU_STOREOP_STORE;
+                        SDL_GPURenderPass *clear_pass =
+                            SDL_BeginGPURenderPass(cmd, &clear, 1, nullptr);
+                        if (clear_pass != nullptr)
+                        {
+                            SDL_EndGPURenderPass(clear_pass);
+                        }
+                    }
                     active_work = point.work_target;
                     work_clear = point.work_target >= 0;
                 }

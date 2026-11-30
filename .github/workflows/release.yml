@@ -1,20 +1,28 @@
 name: Release
 
-# Build Windows and publish it: tag v<version> on the commit this runs on, a
-# release titled "ReiPan v<version>" with release-notes/v<version>.md as its
-# description, and the build attached as ReiPan_windows_v<version>.zip.
+# One release for both builds: tag v<version> on the commit this runs on, a
+# release titled "ReiPan v<version>" with release-notes/v<version>.md (PC and
+# PS5 together) as its description, and the Windows build attached as
+# ReiPan_windows_v<version>.zip.
+#
+# It starts as a draft: the PS5 title is built locally (it needs PS5_Vulkan's
+# RADV and LLVM 22, see "PlayStation 5" in the README), so attach
+# ReiPanPS5-v<version>.zip and its symbols to the draft, then publish it.
+# Untick "draft" for a release without a PS5 build.
+#
 # Write and merge the notes file first; the run stops before building when it
-# is missing or the release already exists.
+# is missing or the release already exists. PS5 Release stays for a fix that
+# only the PS5 build needs (tag ps5-v<version>).
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version, e.g. 0.1.0-PZ (tag v<version>)'
+        description: 'Version, e.g. 0.2.0-PZ (tag v<version>)'
         required: true
       draft:
-        description: 'Create it as a draft, seen only with write access (publish it later)'
+        description: 'Create it as a draft: attach the PS5 build, then publish'
         type: boolean
-        default: false
+        default: true
 
 permissions:
   contents: write
@@ -72,3 +80,6 @@ jobs:
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "ReiPan v${VERSION}" --notes-file "release-notes/v${VERSION}.md" \
             "${draft[@]}"
+          if [ "$DRAFT" = "true" ]; then
+            echo "Draft v${VERSION} created: attach ReiPanPS5-v${VERSION}.zip and its symbols, then publish it." >> "$GITHUB_STEP_SUMMARY"
+          fi

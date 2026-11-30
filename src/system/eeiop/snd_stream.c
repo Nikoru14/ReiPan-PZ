@@ -36,6 +36,7 @@
 #include "system/eeiop/ee_iop.h"        // iopCommandRegister, GetStreamWrkRet, CheckEndPointThrough
 #include "system/eeiop/fileload.h"      // FileLoadReqEE, FileLoadIsEnd, FileLoadCancel
 #include "system/eeiop/spu_mem.h"       // GetSPUMemory, ReleaseSPUMemory
+#include "system/eeiop/snd_3d.h"        // ReiPan_Snd3DSurround (PC)
 #include "system/eeiop/spu_voice.h"     // GetSPUVoiceCore, FreeSPUVoiceCore
 
 static SND_STREAM_WRK snd_stream_wrk[2];                    /* bss 0x40f680 */
@@ -260,6 +261,7 @@ SND_STREAM_ERR SndStreamPlay(int wrk_id, int effect, int loop, int vol, int in_t
         SndCalcValue(wrk->vol, wrk->info[i].pan, wrk->info[i].vol,
                      wrk->pitch, wrk->info[i].pitch, wrk->info[i].attr.type,
                      wrk->s3dhndl, &wrk->p.vol[i], &wrk->p.pitch, wrk->play_spd);
+        ReiPan_Snd3DSurround(wrk->p.attr[i].core, wrk->p.voice[i], wrk->s3dhndl); // PC: 5.1
 
         wrk->p.attr[i].loop   = head_loop & loop;
         wrk->p.attr[i].effect = effect & wrk->info[i].attr.effect;
@@ -387,6 +389,7 @@ static void SndStreamFadeSub(int wi)
         SndCalcValue(wrk->vol, wrk->info[ch].pan, wrk->info[ch].vol,
                      wrk->pitch, wrk->info[ch].pitch, wrk->info[ch].attr.type,
                      wrk->s3dhndl, &volset, &pitch, wrk->play_spd);
+        ReiPan_Snd3DSurround(wrk->p.attr[ch].core, wrk->p.voice[ch], wrk->s3dhndl); // PC: 5.1
 
         if (volset.l != wrk->p.vol[ch].l || volset.r != wrk->p.vol[ch].r)
         {

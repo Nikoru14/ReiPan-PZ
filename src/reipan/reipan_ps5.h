@@ -66,6 +66,16 @@ void ReiPan_Ps5ThreadReport(const char *name);
  * answer, to say why SDL_GPU refused Vulkan. */
 void ReiPan_Ps5VulkanReport(void);
 
+/* Speaker test (diagnostic): beeps the slots of an 8-channel AudioOut port
+ * in the given AudioOut format (2 or 6), slot N with N+1 beeps: every slot in
+ * turn when slot is -1, else that slot over and over, until stopped.  A start
+ * while one is playing replaces it.  Status returns whether it is running,
+ * with the format, the slot playing (-1 before the first), the slot it is
+ * held on (-1 for every slot) and sceAudioOutOpen's result. */
+void ReiPan_Ps5SpeakerTestStart(int format, int slot);
+void ReiPan_Ps5SpeakerTestStop(void);
+int ReiPan_Ps5SpeakerTestStatus(int *format, int *slot, int *solo, int *open_result);
+
 #ifdef __cplusplus
 }
 #endif

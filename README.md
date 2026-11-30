@@ -22,10 +22,15 @@ Studio, pick the **x64 Release** preset instead of x64 Debug.
 
 A Windows build is also made on GitHub, only when asked for: **Actions →
 Windows build → Run workflow** on any branch, then download the
-`ReiPan-windows-…` artifact from the run. **Actions → Release** with a version
-(say `0.1.0-PZ`) builds the same and publishes it as release `v<version>`, with
-`release-notes/v<version>.md` as its description; write and merge that file
-first.
+`ReiPan-windows-…` artifact from the run.
+
+A release carries both builds under one version. **Actions → Release** with a
+version (say `0.2.0-PZ`) builds Windows the same way and creates a draft
+release `v<version>` with it attached and `release-notes/v<version>.md`, which
+covers PC and PS5 together, as its description; write and merge that file
+first. Attach the PS5 title's zip (`ReiPanPS5-v<version>.zip`) and its symbols
+to the draft, then publish it. Untick **draft** for a release with no PS5
+build.
 
 The executable is `build/ReiPan/ReiPan`. To reuse checked-in shader bytecode,
 configure with `-DREIPAN_COMPILE_SHADERS=OFF`.
@@ -198,8 +203,9 @@ matched ignoring case.
 also go to `/data/ReiPan/`. If the title cannot write there, they go to its own
 `/download0/ReiPan/` instead. The title reports starting and stopping as PS5
 notifications, and the game pauses, sound included, while the home screen is
-up. L3 with R3 shows and hides the overlay's bar, as F1 does on a PC. The
-window, HDR, mouse and key-binding options are left out on the console.
+up. L3 with R3 shows and hides the overlay's bar, as F1 does on a PC; while
+one of its windows has focus the game ignores the controller. The window,
+HDR, mouse and key-binding options are left out on the console.
 
 | Option | Default | Meaning |
 |---|---|---|
@@ -211,9 +217,69 @@ window, HDR, mouse and key-binding options are left out on the console.
 | `REIPAN_PS5_LAUNCH_BACKGROUND` | the background | A different picture for the launch screen |
 | `REIPAN_PS5_BUILD_LABEL` | `ReiPanPS5-dev` | Build name in the start-up notification and the log |
 
-A PS5 release is made with **Actions → PS5 Release**, which creates a draft
-release `ps5-v<version>` from `release-notes/ps5-v<version>.md`; attach the
-zipped title folder to it, then publish it.
+### 5.1 surround
+
+On the PS5, **Settings → Audio → Sound output** has a third choice beside
+Stereo and Mono: **5.1 surround** (`surround` under `[audio]` in `reipan.ini`).
+It switches while the game runs. Set the console's own audio output to 5.1 as
+well, and have the TV pass the signal through. Over HDMI eARC, or with the
+console plugged into the receiver, choose **Audio Format: Linear PCM**: the
+5.1 mix arrives uncompressed. Plain HDMI ARC carries only stereo PCM, so
+there choose **Bitstream (Dolby)**, and the console encodes the mix as Dolby
+Digital 5.1. Turn off the soundbar's or receiver's upmixing, or it spreads
+the stereo mix over every speaker anyway. The PC build stays stereo.
+
+The game was mixed for two speakers, so 5.1 moves only what the game itself
+places in the room:
+
+- A placed sound comes from the front or the rear speakers by where it is
+  around the camera: in front of the camera it plays in front, behind it in
+  the rears, and beside it between the two. Left and right work as in stereo.
+- The room's echo (the SPU2 reverb) plays from the front and the rear
+  speakers, so the space wraps round without growing louder.
+- Everything the game does not place stays on the front pair, as mixed.
+- The centre and the subwoofer channel are silent. A system's bass
+  management still sends the low end to its subwoofer.
+
+The listener faces the way the camera looks, and stands at the camera or at
+the player, as the game decides.
+
+**Placed sounds** (started with a position, `SND_3D_SET`):
+
+| Source | Where it is placed | Code |
+|---|---|---|
+| Ghost voices: the nearest ghost's, and those of ghosts that speak by themselves | At the ghost, following it | `ingame/enemy/enemy.c` |
+| Ghosts' looping sounds and one-shot sound effects | At the ghost | `ingame/enemy/enemy.c` |
+| The tattoo event's voice | At its ghost, following it | `ingame/enemy/enemy.c` |
+| The player's own sounds (Rei, Mafuyu, Kei), except while the Camera Obscura is raised | Where the player stands | `ingame/plyr/player.c` (`PlyrSePlay`) |
+| Footsteps | At the foot | `ingame/map/foot_se.c` |
+| The Camera Obscura's movement sounds | At the camera | `ingame/photo/n_equip_tray.c` |
+| Room ambience: ponds, the lattice, an electric hum, wells, a hole, snow, the clock, water drips (all 34 entries) | At its place in the area | `ingame/map/BgSe.c` |
+| The film projector's rattle | At the reel | `ingame/cine_film.c` |
+| Thunder | At the strike | `graphics/effect/effect_obj.c` |
+| Effect sounds given a position | At that position | `graphics/effect/effect_oth.c` (`SndBankListPlay`) |
+| The cat | At its head | `ingame/cat/cat_ctrl.c` |
+| Event sounds (`SOUND3D_OBJ_PLAY`, `SOUND3D_POS_PLAY`) | At the object, or the point | `ingame/event/prg/ev_command.c` |
+| Spoken lines tied to an object | At the object | `ingame/subtitle/subtitle.c` |
+| Phone voices, when the script gives a position | At that position | `ingame/event/tel_talk.c` |
+
+**Not placed**, so always in front: the map's music, the doors (opening,
+closing and locked), menus and the HUD, FMVs, the player's sounds while the
+Camera Obscura is raised, and any other sound started without a position.
+The PS2 plays these centred too.
+
+**Debug → Speaker test (5.1)** in the overlay checks the speakers: it beeps
+each channel of an 8-channel output in turn, channel N with N+1 beeps, or one
+channel over and over, and has a table to note where each was heard and write
+that to the log. On a 5.1 system channels 0 to 5 are front left, front right,
+centre, subwoofer, rear left and rear right; 6 and 7 are a 7.1 system's
+second surround pair, which a 5.1 system plays from its rears.
+
+The PS5 build ships in the same release as Windows (see **Build** above):
+zip the title folder as `ReiPanPS5-v<version>.zip` and attach it to the draft
+**Actions → Release** creates. For a fix only the PS5 build needs, **Actions →
+PS5 Release** creates a draft release `ps5-v<version>` from
+`release-notes/ps5-v<version>.md` on its own.
 
 See `ps5/NOTICE.md` for where the PS5 support files come from.
 

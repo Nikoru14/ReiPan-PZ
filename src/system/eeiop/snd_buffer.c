@@ -260,6 +260,7 @@ int SndBufPlay(int adrs, int core, int effect, int vol, int bvol, int pitch,
 
     SndCalcValue(vol, pan, bvol, sbp->pitch, sbp->bpitch, type, s3d,
                  &sbp->p.vol, &sbp->p.pitch, 1.0f);
+    ReiPan_Snd3DSurround(core, voice_no, s3d);              // PC: 5.1
 
     sbp->loopend_next = loopend + 0x10;
 
@@ -380,6 +381,7 @@ void SndBufPlayMain(void)
 
         SndCalcValue(sbp->vol, sbp->pan, sbp->bvol, sbp->pitch, sbp->bpitch,
                      sbp->p.attr.type, sbp->s3d, &volset, &pitch, 1.0f);
+        ReiPan_Snd3DSurround(sbp->p.attr.core, sbp->p.voice_no, sbp->s3d); // PC: 5.1
 
         if (volset.l != sbp->p.vol.l || volset.r != sbp->p.vol.r)
         {

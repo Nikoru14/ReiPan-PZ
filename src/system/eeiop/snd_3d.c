@@ -25,6 +25,7 @@
 #include <math.h>                       // sqrtf
 
 #include "sdk/libvu0.h"                 // sceVu0* vector helpers
+#include "sdk/iop_voice.h"              // ReiPan_VoiceSetRear (PC)
 
 static SND_3D_ENV snd_3d_env =          /* data 0x333a70 */
 {
@@ -44,6 +45,11 @@ static float            sound_speed;                    /* sbss gp+0x594 */
 static float            dist_unit;                      /* sbss gp+0x598 */
 static SND_3D_WRK       snd_3d_wrk[SND_3D_WRK_NUM];     /* bss 0x4108c0 */
 static SND_3D_LISTENER  snd_3d_listner;                 /* bss 0x410e60 */
+
+// PC: how far behind the listener each slot is, 0 straight ahead .. 1 straight
+// behind, for 5.1 output (ReiPan_Snd3DSurround). Not in the ROM, which only
+// ever had two speakers.
+static float            snd_3d_rear[SND_3D_WRK_NUM];
 
 static void Snd3DCalc(SND_3D_WRK *s3d);
 
@@ -317,6 +323,10 @@ static void Snd3DCalc(SND_3D_WRK *s3d)
         vol = Snd3DCalcDistVol(sqrtf(dist));
         Snd3DCalcPan(vol, &s3d->voll, unit, &snd_3d_listner);
         s3d->pitch = (int)Snd3DCalcPitch(s3d, unit, &snd_3d_listner);
+        // PC: the front/rear split for 5.1. A source on the listener (a zero
+        // unit) sits half and half, as one at the side does.
+        snd_3d_rear[s3d - snd_3d_wrk] =
+            0.5f * (1.0f - sceVu0InnerProduct(unit, snd_3d_listner.dir));
     }
     else
     {
@@ -354,4 +364,22 @@ void Snd3DMain(void)
 
         snd_3d_listner.defer = 0;
     }
+}
+
+// ──────────────────────────────────────────────────────────────────────────
+// PC: hand the mixer how far behind the listener a voice's source is, for 5.1
+// output; 0 (the front pair) for a voice with no 3D slot. Called wherever
+// SndCalcValue gives a voice its volume pair. Not in the ROM.
+void ReiPan_Snd3DSurround(int core, int voice, const void *hndl)
+{
+    float rear = 0.0f;
+
+    if (hndl != nullptr)
+    {
+        const SND_3D_WRK *s3d = (const SND_3D_WRK *)hndl;
+        const long        i   = s3d - snd_3d_wrk;
+        if (i >= 0 && i < SND_3D_WRK_NUM)
+            rear = snd_3d_rear[i];
+    }
+    ReiPan_VoiceSetRear(core, voice, rear);
 }

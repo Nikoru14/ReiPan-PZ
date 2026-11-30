@@ -57,6 +57,16 @@ void ReiPan_VoiceShutdown(void);
 /* Holds (1) or resumes (0) the sound output as a whole. */
 void ReiPan_VoiceSetPaused(int paused);
 
+/* 5.1 output on (1) or off (0), while the game runs; the device is reopened.
+ * Active says whether the device is open for 5.1 right now. */
+void ReiPan_VoiceSetSurround(int on);
+int  ReiPan_VoiceSurroundActive(void);
+
+/* How far behind the listener one voice's source is, 0 (front) .. 1 (behind),
+ * from the game's 3D placement; moves that voice toward the rear speakers when
+ * the output is 5.1.  Reset to 0 when the voice stops. */
+void ReiPan_VoiceSetRear(int core, int voice, float rear);
+
 /* Key on / off, one bit per voice, exactly as SD_S_KON / SD_S_KOFF carry it. */
 void ReiPan_VoiceKeyOn(int core, u_int mask);
 void ReiPan_VoiceKeyOff(int core, u_int mask);

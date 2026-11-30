@@ -45,6 +45,7 @@
 
 #include "iop_voice.h"
 #include "reipan/os/reipan_thread.h"
+#include "reipan/reipan_config.h"
 
 #include "libsd.h"
 #include "iop_reverb.h"
@@ -55,6 +56,8 @@
 #include <SDL3/SDL_thread.h>
 #include <SDL3/SDL_timer.h>
 
+#include <atomic>
+#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -79,8 +82,21 @@ typedef int32_t s32;
  * per-voice queues used to hold, so the lead between a voice's play position
  * and what is audible has not changed. */
 #define MIX_TARGET_BLOCKS       8
-#define MIX_TARGET_BYTES        (MIX_TARGET_BLOCKS * MIX_BLOCK_FRAMES * 2 * \
+#define MIX_TARGET_BYTES        (MIX_TARGET_BLOCKS * MIX_BLOCK_FRAMES * out_channels * \
                                  (int)sizeof(s16))
+
+/* 5.1 output is mixed as 7.1, the console's 8-channel layout and SDL's: FL FR
+ * FC LFE, the rear pair, and a second surround pair left silent (a 5.1 system
+ * folds it into the rears anyway).  Only the voices placed in the room
+ * (snd_3d.c) are moved: each splits its pair between the front and the rear
+ * speakers by how far behind the listener it is, at constant power.  Music,
+ * speech and the menus keep the front pair, as they were mixed.  The reverb
+ * return, which is the room itself, goes to both pairs. */
+#define OUT_CHANNELS_MAX        8
+#define OUT_SLOT_REAR_L         4
+#define OUT_SLOT_REAR_R         5
+#define RVB_FRONT_Q15           27853   /* 0.85 */
+#define RVB_REAR_Q15            17367   /* 0.53: 0.85^2 + 0.53^2 = 1 */
 
 /* And no more than this in one pass, so a stall is made up in a couple of
  * passes rather than one enormous one.  42 ms, which is what a single voice
@@ -147,6 +163,13 @@ typedef struct
 
 static IopVoice        voices[IOP_VOICE_NUM];
 static SDL_AudioDeviceID audio_dev;
+static int             out_channels = 2;    /* 2, or 8 for 5.1; under the lock */
+static int             voice_paused;
+
+/* How far behind the listener each voice's source is, Q15 (0 front .. 32768
+ * behind), from the EE's 3D placement.  Written once a frame from the game's
+ * thread without the lock: one word each, and a frame late is inaudible. */
+static std::atomic<int> voice_rear_q15[IOP_VOICE_NUM];
 static SDL_AudioStream *out_stream;
 static SDL_Mutex      *voice_mutex;
 static SDL_Thread     *voice_thread;
@@ -175,7 +198,9 @@ static s32 acc_wet_l[IOP_VOICE_CORES][MIX_BLOCK_FRAMES];
 static s32 acc_wet_r[IOP_VOICE_CORES][MIX_BLOCK_FRAMES];
 static s32 acc_rvb_l[IOP_VOICE_CORES][MIX_BLOCK_FRAMES];
 static s32 acc_rvb_r[IOP_VOICE_CORES][MIX_BLOCK_FRAMES];
-static s16 out_block[MIX_BLOCK_FRAMES * 2];
+static s32 acc_rear_l[IOP_VOICE_CORES][MIX_BLOCK_FRAMES];
+static s32 acc_rear_r[IOP_VOICE_CORES][MIX_BLOCK_FRAMES];
+static s16 out_block[MIX_BLOCK_FRAMES * OUT_CHANNELS_MAX];
 
 static void LockVoices(void)   { if (voice_mutex) SDL_LockMutex(voice_mutex); }
 static void UnlockVoices(void) { if (voice_mutex) SDL_UnlockMutex(voice_mutex); }
@@ -399,6 +424,7 @@ static void StopVoicePlayback(IopVoice *v)
 
     v->playing   = 0;
     v->block_pos = ADPCM_BLOCK_SAMPLES;     /* drop the rest of the block too */
+    voice_rear_q15[v->index].store(0, std::memory_order_relaxed);
 
     /* Channels of one stream share a lifetime.  The alignment reason for
      * pairing is gone -- the mixer steps every voice off the same counter --
@@ -647,6 +673,13 @@ static void MixVoices(void)
         const int dry_r   = (mix_dry_r[c] & bit) != 0;
         const int wet_l   = (mix_wet_l[c] & bit) != 0;
         const int wet_r   = (mix_wet_r[c] & bit) != 0;
+
+        /* 5.1: the dry pair split between front and rear at constant power. */
+        const int rear_q15 = out_channels > 2
+            ? voice_rear_q15[i].load(std::memory_order_relaxed) : 0;
+        const int split    = rear_q15 > 0;
+        const s32 g_front  = split ? (s32)(sqrtf(1.0f - rear_q15 / 32768.0f) * 32768.0f) : 0;
+        const s32 g_rear   = split ? (s32)(sqrtf(rear_q15 / 32768.0f) * 32768.0f) : 0;
         for (int f = 0; f < MIX_BLOCK_FRAMES; f++)
         {
             s32 s;
@@ -658,8 +691,24 @@ static void MixVoices(void)
             const s32 cl  = ApplyVolume(s, ApplyEnvelope(vol_l, env));
             const s32 cr  = ApplyVolume(s, ApplyEnvelope(vol_r, env));
 
-            if (dry_l) acc_dry_l[c][f] += cl;
-            if (dry_r) acc_dry_r[c][f] += cr;
+            if (split)
+            {
+                if (dry_l)
+                {
+                    acc_dry_l[c][f]  += (s32)(((int64_t)cl * g_front) >> 15);
+                    acc_rear_l[c][f] += (s32)(((int64_t)cl * g_rear) >> 15);
+                }
+                if (dry_r)
+                {
+                    acc_dry_r[c][f]  += (s32)(((int64_t)cr * g_front) >> 15);
+                    acc_rear_r[c][f] += (s32)(((int64_t)cr * g_rear) >> 15);
+                }
+            }
+            else
+            {
+                if (dry_l) acc_dry_l[c][f] += cl;
+                if (dry_r) acc_dry_r[c][f] += cr;
+            }
             if (wet_l) acc_wet_l[c][f] += cl;
             if (wet_r) acc_wet_r[c][f] += cr;
         }
@@ -752,29 +801,62 @@ static void MixBlock(void)
     memset(acc_dry_r, 0, sizeof(acc_dry_r));
     memset(acc_wet_l, 0, sizeof(acc_wet_l));
     memset(acc_wet_r, 0, sizeof(acc_wet_r));
+    if (out_channels > 2)
+    {
+        memset(acc_rear_l, 0, sizeof(acc_rear_l));
+        memset(acc_rear_r, 0, sizeof(acc_rear_r));
+    }
 
     MixVoices();
     MixAutoDma();
     MixReverb();
 
-    for (int f = 0; f < MIX_BLOCK_FRAMES; f++)
+    if (out_channels > 2)
     {
-        s32 l = 0;
-        s32 r = 0;
-
-        for (int c = 0; c < IOP_VOICE_CORES; c++)
+        for (int f = 0; f < MIX_BLOCK_FRAMES; f++)
         {
-            l += ApplyVolume(acc_dry_l[c][f] + acc_rvb_l[c][f],
-                             DecodeVolume(master_voll[c]));
-            r += ApplyVolume(acc_dry_r[c][f] + acc_rvb_r[c][f],
-                             DecodeVolume(master_volr[c]));
-        }
+            s32 l = 0, r = 0, rl = 0, rr = 0;
 
-        out_block[f * 2]     = ClampToS16(l);
-        out_block[f * 2 + 1] = ClampToS16(r);
+            for (int c = 0; c < IOP_VOICE_CORES; c++)
+            {
+                const s32 ml = DecodeVolume(master_voll[c]);
+                const s32 mr = DecodeVolume(master_volr[c]);
+                l  += ApplyVolume(acc_dry_l[c][f] + (s32)(((int64_t)acc_rvb_l[c][f] * RVB_FRONT_Q15) >> 15), ml);
+                r  += ApplyVolume(acc_dry_r[c][f] + (s32)(((int64_t)acc_rvb_r[c][f] * RVB_FRONT_Q15) >> 15), mr);
+                rl += ApplyVolume(acc_rear_l[c][f] + (s32)(((int64_t)acc_rvb_l[c][f] * RVB_REAR_Q15) >> 15), ml);
+                rr += ApplyVolume(acc_rear_r[c][f] + (s32)(((int64_t)acc_rvb_r[c][f] * RVB_REAR_Q15) >> 15), mr);
+            }
+
+            s16 *o = &out_block[f * out_channels];
+            memset(o, 0, sizeof(s16) * out_channels);
+            o[0]               = ClampToS16(l);
+            o[1]               = ClampToS16(r);
+            o[OUT_SLOT_REAR_L] = ClampToS16(rl);
+            o[OUT_SLOT_REAR_R] = ClampToS16(rr);
+        }
+    }
+    else
+    {
+        for (int f = 0; f < MIX_BLOCK_FRAMES; f++)
+        {
+            s32 l = 0;
+            s32 r = 0;
+
+            for (int c = 0; c < IOP_VOICE_CORES; c++)
+            {
+                l += ApplyVolume(acc_dry_l[c][f] + acc_rvb_l[c][f],
+                                 DecodeVolume(master_voll[c]));
+                r += ApplyVolume(acc_dry_r[c][f] + acc_rvb_r[c][f],
+                                 DecodeVolume(master_volr[c]));
+            }
+
+            out_block[f * 2]     = ClampToS16(l);
+            out_block[f * 2 + 1] = ClampToS16(r);
+        }
     }
 
-    SDL_PutAudioStreamData(out_stream, out_block, (int)sizeof(out_block));
+    SDL_PutAudioStreamData(out_stream, out_block,
+                           MIX_BLOCK_FRAMES * out_channels * (int)sizeof(s16));
 }
 
 static int SDLCALL VoiceThreadMain(void *arg)
@@ -802,7 +884,7 @@ static int SDLCALL VoiceThreadMain(void *arg)
                             queued < MIX_TARGET_BYTES; b++)
             {
                 MixBlock();
-                queued += (int)sizeof(out_block);
+                queued += MIX_BLOCK_FRAMES * out_channels * (int)sizeof(s16);
 
                 /* An interrupt landed inside that block.  Give the lock back so
                  * the IOP can refill and re-arm before anything advances
@@ -879,6 +961,46 @@ static void KeyOffUnlocked(IopVoice *v)
  *  Public entry points
  * ------------------------------------------------------------------------ */
 
+/* Opens the device and the mixer's stream for `channels` (2, or 8 for 5.1)
+ * and leaves out_channels saying which.  The device may come up with another
+ * layout (a stereo-only output); the stream converts to it, folding the rears
+ * into the fronts.  Returns 0, with nothing open, on failure. */
+static int OpenOutput(int channels)
+{
+    SDL_AudioSpec spec;
+    SDL_zero(spec);
+    spec.channels = channels;
+    spec.format   = SDL_AUDIO_S16;
+    spec.freq     = VOICE_SAMPLE_RATE;
+
+    audio_dev = SDL_OpenAudioDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec);
+    if (audio_dev == 0)
+    {
+        printf("iop_voice: SDL_OpenAudioDevice (%d channels) failed: %s -- running silent\n",
+               channels, SDL_GetError());
+        return 0;
+    }
+
+    out_stream = SDL_CreateAudioStream(&spec, &spec);
+    if (out_stream == NULL || !SDL_BindAudioStream(audio_dev, out_stream))
+    {
+        printf("iop_voice: output stream failed: %s -- running silent\n", SDL_GetError());
+        if (out_stream != NULL)
+        {
+            SDL_DestroyAudioStream(out_stream);
+            out_stream = NULL;
+        }
+        SDL_CloseAudioDevice(audio_dev);
+        audio_dev = 0;
+        return 0;
+    }
+
+    out_channels = channels;
+    if (!voice_paused)
+        SDL_ResumeAudioDevice(audio_dev);
+    return 1;
+}
+
 void ReiPan_VoiceInit(void)
 {
     if (voice_ready)
@@ -915,36 +1037,16 @@ void ReiPan_VoiceInit(void)
         return;
     }
 
-    SDL_AudioSpec spec;
-    SDL_zero(spec);
-    spec.channels = 2;
-    spec.format   = SDL_AUDIO_S16;
-    spec.freq     = VOICE_SAMPLE_RATE;
-
-    audio_dev = SDL_OpenAudioDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec);
-    if (audio_dev == 0)
+#ifdef __PROSPERO__
+    const int channels = reipan_config.audio_surround != 0 ? 8 : 2;
+#else
+    const int channels = 2;     /* 5.1 is the PS5 build's (reipan.ini [audio]) */
+#endif
+    if (!OpenOutput(channels))
     {
-        printf("iop_voice: SDL_OpenAudioDevice failed: %s -- running silent\n", SDL_GetError());
         voice_ready = 1;
         return;
     }
-
-    out_stream = SDL_CreateAudioStream(&spec, &spec);
-    if (out_stream == NULL || !SDL_BindAudioStream(audio_dev, out_stream))
-    {
-        printf("iop_voice: output stream failed: %s -- running silent\n", SDL_GetError());
-        if (out_stream != NULL)
-        {
-            SDL_DestroyAudioStream(out_stream);
-            out_stream = NULL;
-        }
-        SDL_CloseAudioDevice(audio_dev);
-        audio_dev   = 0;
-        voice_ready = 1;
-        return;
-    }
-
-    SDL_ResumeAudioDevice(audio_dev);
 
     voice_quit   = 0;
     voice_thread = ReiPan_SdlThreadCreate(VoiceThreadMain, "iop_voice", NULL);
@@ -952,14 +1054,63 @@ void ReiPan_VoiceInit(void)
         printf("iop_voice: SDL_CreateThread failed: %s\n", SDL_GetError());
 
     voice_ready = 1;
-    printf("iop_voice: audio device %u open, %d voices, mixed\n",
-           (unsigned)audio_dev, IOP_VOICE_NUM);
+    printf("iop_voice: audio device %u open, %d voices, mixed, %s\n",
+           (unsigned)audio_dev, IOP_VOICE_NUM,
+           out_channels > 2 ? "5.1 (as 7.1)" : "stereo");
+}
+
+/* 5.1 on or off while the game runs: the device is reopened for the new
+ * channel count under the voice lock, so the mixer sees one or the other.
+ * What was queued for the old device is dropped (a few tens of ms). */
+void ReiPan_VoiceSetSurround(int on)
+{
+#ifdef __PROSPERO__
+    const int want = on ? 8 : 2;
+#else
+    const int want = 2;
+    (void)on;
+#endif
+
+    if (!voice_ready || audio_dev == 0 || want == out_channels)
+        return;
+
+    LockVoices();
+    if (out_stream != NULL)
+    {
+        SDL_DestroyAudioStream(out_stream);
+        out_stream = NULL;
+    }
+    SDL_CloseAudioDevice(audio_dev);
+    audio_dev = 0;
+    if (!OpenOutput(want))
+    {
+        /* Back to what worked; failing that, silence. */
+        OpenOutput(want == 8 ? 2 : 8);
+    }
+    UnlockVoices();
+    printf("iop_voice: output now %s\n",
+           audio_dev == 0 ? "closed" : out_channels > 2 ? "5.1 (as 7.1)" : "stereo");
+}
+
+int ReiPan_VoiceSurroundActive(void)
+{
+    return audio_dev != 0 && out_channels > 2;
+}
+
+void ReiPan_VoiceSetRear(int core, int voice, float rear)
+{
+    if (core < 0 || core >= IOP_VOICE_CORES || voice < 0 || voice >= IOP_VOICE_PER_CORE)
+        return;
+    int q = (int)(rear * 32768.0f);
+    q = q < 0 ? 0 : q > 32768 ? 32768 : q;
+    voice_rear_q15[core * IOP_VOICE_PER_CORE + voice].store(q, std::memory_order_relaxed);
 }
 
 /* The whole sound output held (the PS5's home screen).  The mixer only mixes
  * what the device has room for, so it waits with it. */
 void ReiPan_VoiceSetPaused(int paused)
 {
+    voice_paused = paused != 0;
     if (audio_dev == 0)
         return;
     if (paused)

@@ -14,6 +14,7 @@
 #include "ingame/ingame_wrk.h"                  // ingame_wrk.plyr_wrk
 #include "ingame/plyr/player.h"                 // PLYR_WRK, PLYR_MODE_*, PLYR_FLG_*
 #include "ingame/plyr/unit_ctl.h"               // GetStickRaw
+#include "ingame/story_door.h"                   // MapDoorModeIsOpen: the door shot
 #include "ingame/story_menu.h"                   // IsLockTblOn
 #include "outgame/option.h"                     // GetOptionWrk: b09, the look stick's y
 #include "reipan/gameplay/reipan_ots_geometry.h"
@@ -1063,11 +1064,21 @@ void ReiPan_OverShoulderCameraCtrl(void)
     /* The room's camera always; an event camera while she has been free to
      * walk for a moment, unless the player wants the game's shot. */
     WatchEventShot();
-    const int over_event = g_game_camera == REIPAN_OTS_CAM_EVENT &&
+    /* A door keeps its event camera on after its anime, until she has walked
+     * out of the door's rectangle (MapDoorModeAft).  That is no scare: once
+     * she can walk it is replaced at once, in any Scare camera setting, and
+     * nothing turns towards the door. */
+    const int door_shot = g_game_camera == REIPAN_OTS_CAM_EVENT && MapDoorModeIsOpen() &&
+                          PlayerInHand(plyr);
+    if (door_shot)
+    {
+        g_guide_pending = 0;
+    }
+    const int over_event = !door_shot && g_game_camera == REIPAN_OTS_CAM_EVENT &&
                            g_set.scare_camera != REIPAN_OTS_SCARE_ORIGINAL &&
                            g_walk_free_ticks >= kEventFreeTicks;
     if (!g_set.enabled || plyr == nullptr ||
-        (g_game_camera != REIPAN_OTS_CAM_MAP && !over_event))
+        (g_game_camera != REIPAN_OTS_CAM_MAP && !over_event && !door_shot))
     {
         g_was_active = 0;
         return;

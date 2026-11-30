@@ -22,10 +22,15 @@ Studio, pick the **x64 Release** preset instead of x64 Debug.
 
 A Windows build is also made on GitHub, only when asked for: **Actions →
 Windows build → Run workflow** on any branch, then download the
-`ReiPan-windows-…` artifact from the run. **Actions → Release** with a version
-(say `0.1.0-PZ`) builds the same and publishes it as release `v<version>`, with
-`release-notes/v<version>.md` as its description; write and merge that file
-first.
+`ReiPan-windows-…` artifact from the run.
+
+A release carries both builds under one version. **Actions → Release** with a
+version (say `0.2.0-PZ`) builds Windows the same way and creates a draft
+release `v<version>` with it attached and `release-notes/v<version>.md`, which
+covers PC and PS5 together, as its description; write and merge that file
+first. Attach the PS5 title's zip (`ReiPanPS5-v<version>.zip`) and its symbols
+to the draft, then publish it. Untick **draft** for a release with no PS5
+build.
 
 The executable is `build/ReiPan/ReiPan`. To reuse checked-in shader bytecode,
 configure with `-DREIPAN_COMPILE_SHADERS=OFF`.
@@ -270,9 +275,11 @@ that to the log. On a 5.1 system channels 0 to 5 are front left, front right,
 centre, subwoofer, rear left and rear right; 6 and 7 are a 7.1 system's
 second surround pair, which a 5.1 system plays from its rears.
 
-A PS5 release is made with **Actions → PS5 Release**, which creates a draft
-release `ps5-v<version>` from `release-notes/ps5-v<version>.md`; attach the
-zipped title folder to it, then publish it.
+The PS5 build ships in the same release as Windows (see **Build** above):
+zip the title folder as `ReiPanPS5-v<version>.zip` and attach it to the draft
+**Actions → Release** creates. For a fix only the PS5 build needs, **Actions →
+PS5 Release** creates a draft release `ps5-v<version>` from
+`release-notes/ps5-v<version>.md` on its own.
 
 See `ps5/NOTICE.md` for where the PS5 support files come from.
 

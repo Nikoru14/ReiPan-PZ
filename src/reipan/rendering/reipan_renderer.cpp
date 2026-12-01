@@ -1834,7 +1834,8 @@ GsScissor g_gs_scissor = {0, 0, kLogicalWidth - 1, kLogicalHeight - 1};
 
 TextureEntry *GetTexture(const sceGsTex0 *tex0);
 /* Defined beside the pause capture, used from UpdateViewExtend() above it. */
-bool EnsureSceneCaptureTexture(Uint32 width, Uint32 height);
+bool EnsureSceneCaptureTexture(Uint32 width, Uint32 height,
+                               bool only_missing = false);
 /* Beside RecordGsCapture(), likewise used from UpdateViewExtend(). */
 bool EnsureRoomGlowTextures(Uint32 render_width, Uint32 render_height);
 /* Whether draws are going into a work frame that keeps its own pixels
@@ -6766,7 +6767,14 @@ bool EnsurePauseCaptureTexture(Uint32 width, Uint32 height)
  * composite early, which is what the effects wanted anyway -- they use it to
  * smear or tint the picture the player is looking at.
  */
-bool EnsureSceneCaptureTexture(Uint32 width, Uint32 height)
+/* `only_missing` is for a call in the middle of a frame: it creates the
+ * slots that have no texture yet and leaves every other one as it is.  A
+ * queued draw that samples a slot holds that slot's texture, so resizing one
+ * then -- a slot that has just become a work frame wants the render target's
+ * size -- released a texture the frame's draws still used, and the GPU read a
+ * freed descriptor (a crash in the Hour 13 projector room).  The frame start
+ * (UpdateViewExtend) does the resizing, before anything is queued. */
+bool EnsureSceneCaptureTexture(Uint32 width, Uint32 height, bool only_missing)
 {
     if (width == 0 || height == 0 ||
         g_scene_format == SDL_GPU_TEXTUREFORMAT_INVALID)
@@ -6779,6 +6787,10 @@ bool EnsureSceneCaptureTexture(Uint32 width, Uint32 height)
     bool all_ready = true;
     for (CaptureSlot &slot : g_capture_slots)
     {
+        if (only_missing && slot.texture != nullptr)
+        {
+            continue;
+        }
         /* The PS2 copy's own resolution, carried over to the output's scale.
          * A 320x448 page really is half-width here, so stretching it back over
          * the screen softens exactly as it did on the GS. */
@@ -14770,15 +14782,15 @@ void ReiPan_RendererCaptureGsBlock(unsigned int dst_addr,
     }
 
     /* A slot declared just now has no texture yet.  Create it at once, at the
-     * size the frame's other slots were given: no queued draw can hold a
-     * texture that does not exist, so this disturbs nothing, and a one-shot
+     * size the frame's other slots were given, and only it: no queued draw can
+     * hold a texture that does not exist, so this disturbs nothing, and a one-shot
      * copy (the photo's frozen frame, 0x3480, taken once per shot) would
      * otherwise be lost -- the slot only got its texture at the next frame's
      * UpdateViewExtend(), after the copy had already been dropped. */
     if (g_capture_slots[(size_t)dst_slot].texture == nullptr &&
         g_capture_alloc_w != 0 && g_capture_alloc_h != 0)
     {
-        EnsureSceneCaptureTexture(g_capture_alloc_w, g_capture_alloc_h);
+        EnsureSceneCaptureTexture(g_capture_alloc_w, g_capture_alloc_h, true);
     }
     /* Still none (no frame has sized the slots yet): cannot be captured into;
      * the declaration above gets it allocated for the next frame. */

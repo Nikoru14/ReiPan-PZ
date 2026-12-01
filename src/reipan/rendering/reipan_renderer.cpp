@@ -50,6 +50,9 @@ extern "C" bool g_dbg_flatcolor;   /* defined in reipan_graph3d.cpp */
  * the renderer". */
 extern "C" bool g_dbg_nolighting;  /* defined in reipan_graph3d.cpp */
 
+/* Defined further down, in the extern "C" block; IsVideoTex0() needs it. */
+extern "C" bool IsCaptureSlotAddr(const sceGsTex0 *tex0);
+
 namespace
 {
 constexpr int kLogicalWidth = 640;
@@ -5987,6 +5990,12 @@ TextureEntry *CreatePendingTexture(uint64_t hash, int width, int height,
  */
 constexpr uint64_t kVideoTextureHash = 0x4D494F50414E5644ull;
 
+/* Textures released while a frame was being queued, held until the next
+ * frame starts: a draw queued earlier in the frame may still name one, and
+ * every present records the queue again.  SDL_GPU only defers a release behind
+ * command buffers already recorded. */
+std::vector<SDL_GPUTexture *> g_deferred_texture_releases;
+
 bool IsVideoTex0(const sceGsTex0 *tex0)
 {
     if (tex0 == nullptr || ReiPan_VideoIsLive() == 0)
@@ -6000,6 +6009,16 @@ bool IsVideoTex0(const sceGsTex0 *tex0)
      * otherwise make this re-create the video texture at another size on every
      * frame it drew. */
     if (tex0->PSM != ReiPan::GS::PSMCT32 && tex0->PSM != ReiPan::GS::PSMCT24)
+    {
+        return false;
+    }
+    /* A capture slot or work frame at the movie's block, at its own width, is
+     * that slot and not the movie.  The Hour 13 projector's film decodes into
+     * 0x2bc0 (a 192-wide 256x128 page) while the ghost aura's layers sample
+     * their work frame there (640 wide, 1024x512): taken as the movie, they
+     * re-created the video texture at the other size twice a frame, which
+     * blanked the film and released a texture the frame's draws still used. */
+    if (IsCaptureSlotAddr(tex0))
     {
         return false;
     }
@@ -6019,10 +6038,10 @@ TextureEntry *GetVideoTexture(const sceGsTex0 *tex0)
     bool fresh_texture = false;
     auto entry = g_texture_cache.find(kVideoTextureHash);
 
-    /* A TEX0 declaring a different page than the one this was built for.  Both
-     * of the game's callers say 1024x512, so this is a re-create that has
-     * never happened -- SDL_GPU defers the release behind whatever command
-     * buffers still reference the old texture, so it is safe where it does. */
+    /* A TEX0 declaring a different page than the one this was built for: the
+     * FMV and the sky movies say 1024x512, the projector's film 256x128.  The
+     * old texture is released when the next frame starts, not now: a draw
+     * queued earlier in this frame may still name it. */
     if (entry != g_texture_cache.end() &&
         (entry->second.texture == nullptr || entry->second.width != want_w ||
          entry->second.height != want_h))
@@ -6040,7 +6059,14 @@ TextureEntry *GetVideoTexture(const sceGsTex0 *tex0)
                                           entry->second.texture;
                                }),
                 g_pending_texture_uploads.end());
-            SDL_ReleaseGPUTexture(g_device, entry->second.texture);
+            try
+            {
+                g_deferred_texture_releases.push_back(entry->second.texture);
+            }
+            catch (const std::bad_alloc &)
+            {
+                SDL_ReleaseGPUTexture(g_device, entry->second.texture);
+            }
         }
         g_texture_cache.erase(entry);
         entry = g_texture_cache.end();
@@ -14423,6 +14449,13 @@ void ReiPan_RendererBeginFrame(void)
     {
         return;
     }
+
+    /* The last frame's presents are recorded: nothing queued names these now. */
+    for (SDL_GPUTexture *texture : g_deferred_texture_releases)
+    {
+        SDL_ReleaseGPUTexture(g_device, texture);
+    }
+    g_deferred_texture_releases.clear();
 
     /*
      * Latch the camera the last logical frame ended on, before the game

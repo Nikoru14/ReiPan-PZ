@@ -1192,8 +1192,13 @@ unsigned short ReiPan_OverShoulderRunPadBits(unsigned short held, unsigned char 
     g_l3_prev = l3;
 
     /* Only in her ordinary walking with this camera on: not the Camera
-     * Obscura (L3 zooms out there), a menu or a script's hold. */
-    const PLYR_WRK *plyr = Player();
+     * Obscura (L3 zooms out there), a menu or a script's hold.  And only
+     * while the game is being played -- this camera on screen within the last
+     * tick -- before the player is looked at: the pad is read on every screen,
+     * and while a save loads ingame_wrk.plyr_wrk holds the saved pointer until
+     * PlyrLoadRestore puts it right, so reading her state then crashed. */
+    const int in_play = g_active && GetSysWrk()->count - g_ctrl_tick <= 1u;
+    const PLYR_WRK *plyr = in_play ? Player() : nullptr;
     if (!g_set.enabled || g_set.l3_run == REIPAN_L3_RUN_OFF || plyr == nullptr ||
         !PlayerInOrdinaryControl(plyr) || (plyr->flags & PLYR_FLG_800000) != 0 ||
         IsPadLocked(0))

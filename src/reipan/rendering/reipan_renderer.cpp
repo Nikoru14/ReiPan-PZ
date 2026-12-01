@@ -50,9 +50,6 @@ extern "C" bool g_dbg_flatcolor;   /* defined in reipan_graph3d.cpp */
  * the renderer". */
 extern "C" bool g_dbg_nolighting;  /* defined in reipan_graph3d.cpp */
 
-/* Defined further down, in the extern "C" block; IsVideoTex0() needs it. */
-extern "C" bool IsCaptureSlotAddr(const sceGsTex0 *tex0);
-
 namespace
 {
 constexpr int kLogicalWidth = 640;
@@ -1117,6 +1114,11 @@ struct CaptureSlot
      * used as a scratch image -- rather than a picture of the whole window, so
      * a quad sampling it is not grown to the window the way a frame copy is. */
     bool image_space;
+    /* The logical frame (g_frame_index) that last captured into it or opened
+     * it as a work frame.  A read of its block in that same frame is the slot;
+     * a read in any other frame may be something else sharing the block (see
+     * IsVideoTex0()). */
+    unsigned long long written_frame = 0;
 };
 
 /* The live frame as drawn so far -- mechanism A's source, and the source of
@@ -6012,17 +6014,29 @@ bool IsVideoTex0(const sceGsTex0 *tex0)
     {
         return false;
     }
-    /* A capture slot or work frame at the movie's block, at its own width, is
-     * that slot and not the movie.  The Hour 13 projector's film decodes into
-     * 0x2bc0 (a 192-wide 256x128 page) while the ghost aura's layers sample
-     * their work frame there (640 wide, 1024x512): taken as the movie, they
-     * re-created the video texture at the other size twice a frame, which
-     * blanked the film and released a texture the frame's draws still used. */
-    if (IsCaptureSlotAddr(tex0))
+    if ((int)tex0->TBP0 != ReiPan_VideoGsAddr())
     {
         return false;
     }
-    return (int)tex0->TBP0 == ReiPan_VideoGsAddr();
+    /* A capture slot or work frame at the movie's block, at its own width,
+     * filled this very frame, is that slot and not the movie.  The ghost
+     * aura's work frame and the FMVs share block 0x2bc0 at the same width
+     * (640, a 1024x512 page), so only the frame tells them apart: the aura
+     * reads its work frame in the frame it drew it, and a movie that plays
+     * later reads a slot nothing has written since.  Taken as the movie, the
+     * aura's layers re-created the video texture at their size every frame
+     * the Hour 13 projector's 256x128 film played, which blanked the film and
+     * released a texture the frame's draws still used; taking any matching
+     * slot as the slot, every FMV after the first aura showed that slot. */
+    for (const CaptureSlot &slot : g_capture_slots)
+    {
+        if (slot.addr == tex0->TBP0 && slot.logical_w == (int)tex0->TBW * 64 &&
+            slot.written_frame == g_frame_index)
+        {
+            return false;
+        }
+    }
+    return true;
 }
 
 TextureEntry *GetVideoTexture(const sceGsTex0 *tex0)
@@ -14855,6 +14869,7 @@ void ReiPan_RendererCaptureGsBlock(unsigned int dst_addr,
      * slot copy, the source's validity were checked above, so the recorded
      * copy cannot fail after this point. */
     g_capture_slots[(size_t)dst_slot].valid = true;
+    g_capture_slots[(size_t)dst_slot].written_frame = g_frame_index;
     g_capture_slots[(size_t)dst_slot].capture_order = ++g_capture_order;
 }
 
@@ -15568,6 +15583,7 @@ static void DrawTexturedQuadImpl(const sceGsTex0 *tex0,
              * RecordGsCapture() to set it left every draw in the slot's first
              * frame seeing valid == false. */
             g_capture_slots[(size_t)slot_index].valid = true;
+    g_capture_slots[(size_t)slot_index].written_frame = g_frame_index;
             g_capture_slots[(size_t)slot_index].capture_order = ++g_capture_order;
         }
         else
@@ -16204,6 +16220,7 @@ void ReiPan_RendererDrawFinderMask(int alpha, float offset_x, float offset_y)
      * capture precedes this draw in the ordered stream, so by the time the GPU
      * reaches the draw the slot holds the frame. */
     g_capture_slots[(size_t)slot_index].valid = true;
+    g_capture_slots[(size_t)slot_index].written_frame = g_frame_index;
     g_capture_slots[(size_t)slot_index].capture_order = ++g_capture_order;
 
     DrawCommand &command = g_draws.back();
@@ -16315,6 +16332,7 @@ int ReiPan_RendererBeginWorkFrame(unsigned int addr, int logical_w,
      * the ordered stream, every draw that samples it. */
     slot.valid = true;
     slot.capture_order = ++g_capture_order;
+    slot.written_frame = g_frame_index;
 
     CapturePoint point{};
     point.draw_index = g_draws.size();

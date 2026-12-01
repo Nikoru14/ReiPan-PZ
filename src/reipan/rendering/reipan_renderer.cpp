@@ -10745,6 +10745,20 @@ TextureEntry *GetTexture(const sceGsTex0 *tex0)
      * stale garbage -- and put one more never-evicted texture in the cache for
      * every frame of the film.  A null answer draws nothing, which is what the
      * callers already do with one. */
+    /* PC: diagnostics for the map-sky dome -- a texture at the movie's block,
+     * and whether it is taken as the movie. */
+    if (ReiPan_VideoIsLive() != 0 && (int)tex0->TBP0 == ReiPan_VideoGsAddr())
+    {
+        static unsigned int diag_count = 0;
+        if (diag_count++ % 60 == 0)
+        {
+            printf("[video] texture at the movie's block %04x: TBW %d PSM %02x TW %d TH %d "
+                   "TCC %d -> %s\n",
+                   (unsigned)tex0->TBP0, (int)tex0->TBW, (unsigned)tex0->PSM,
+                   (int)tex0->TW, (int)tex0->TH, (int)tex0->TCC,
+                   IsVideoTex0(tex0) ? "the movie" : "GS memory");
+        }
+    }
     if (IsVideoTex0(tex0))
     {
         return GetVideoTexture(tex0);

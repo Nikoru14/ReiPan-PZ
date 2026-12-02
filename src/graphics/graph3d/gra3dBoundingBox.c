@@ -17,6 +17,8 @@
 #include <math.h>                               // fabsf, sqrtf
 
 #include "graphics/graph3d/g3dCore.h"           // CVu0Matrix
+#include <stdio.h>  // printf (PC: diagnostics)
+extern int g_diag_dome;  // PC: diagnostics (model_object.c)
 
 #define BB_HALF 0.5f                            // rdata 0x370bf0
 #define BB_ONE  1.0f                            // rdata 0x370bec / 0x370bf4
@@ -116,6 +118,9 @@ int gra3dbbIsInViewvolume(float (*avBBTransformed)[4], float (*avBBWorld)[4],
         }
 
         uClipAnd &= _Vu0ClipFlags(vClip);
+        if (g_diag_dome != 0)                           // PC: diagnostics
+            printf("[mapsky] dome box corner %d: clip (%g %g %g %g) flags %02x\n", i,
+                   vClip[0], vClip[1], vClip[2], vClip[3], _Vu0ClipFlags(vClip));
     }
 
     return uClipAnd == 0;

@@ -43,8 +43,6 @@
 #include "reipan/reipan_memory.h"               // PC: ReiPan_GetHostPointer (scratchpad)
 #include "reipan/rendering/reipan_graph3d.h"    // PC: ReiPan_Graph3dApplyCamera
 #include "reipan/rendering/reipan_renderer.h"   // PC: ReiPan_RendererGetViewExtend, ReiPan_RendererSetFog
-#include <stdio.h>  // printf (PC: diagnostics)
-extern int g_diag_dome;  // PC: diagnostics (model_object.c)
 
 // ──────────────────────────────────────────────────────────────────────
 // Callees in runs whose file is not settled yet (unassigned@ in tus.json).
@@ -650,11 +648,7 @@ int gra3dIsBBInViewvolume(float (*avBBTransformed)[4], float (*avBBClipped)[4], 
 
     if (_GetClipValueCheck() == 0)
     {
-        const int in_view =
-            gra3dbbIsInViewvolume(avBBTransformed, avBBWorld, matClip, matTransform) != 0 ? 1 : 0;
-        if (g_diag_dome != 0)                           // PC: diagnostics
-            printf("[mapsky] dome box, full rectangle: in view %d\n", in_view);
-        return in_view;
+        return gra3dbbIsInViewvolume(avBBTransformed, avBBWorld, matClip, matTransform) != 0 ? 1 : 0;
     }
 
     uiClip = 0x3f;
@@ -682,14 +676,8 @@ int gra3dIsBBInViewvolume(float (*avBBTransformed)[4], float (*avBBClipped)[4], 
             avBBClipped[i][c] = vC[c] * q;
         }
         uiClip &= _Vu0ClipFlags(vC);
-        if (g_diag_dome != 0)                           // PC: diagnostics
-            printf("[mapsky] dome box corner %d: clip (%g %g %g %g) flags %02x\n", i,
-                   vC[0], vC[1], vC[2], vC[3], _Vu0ClipFlags(vC));
     }
 
-    if (g_diag_dome != 0)                               // PC: diagnostics
-        printf("[mapsky] dome box, narrowed rectangle (%g %g %g %g): common clip %02x\n",
-               clip_value[0], clip_value[1], clip_value[2], clip_value[3], uiClip);
     if (uiClip != 0)
     {
         return 0;
@@ -710,9 +698,6 @@ int gra3dIsBBInViewvolume(float (*avBBTransformed)[4], float (*avBBClipped)[4], 
         if (y < clip_value[3]) bOutMaxY = 0;
     }
 
-    if (g_diag_dome != 0)                               // PC: diagnostics
-        printf("[mapsky] dome box, narrowed rectangle: out minx %d maxx %d miny %d maxy %d\n",
-               bOutMinX, bOutMaxX, bOutMinY, bOutMaxY);
     return (!bOutMinX && !bOutMaxY && !bOutMinY && !bOutMaxX) ? 1 : 0;
 }
 

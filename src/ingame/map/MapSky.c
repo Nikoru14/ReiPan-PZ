@@ -12,10 +12,6 @@
 #include "ingame/map/MapSky.h"
 
 #include <new>                                         // placement new on FF3's C++ heap (operator_new)
-#include <stdio.h>                                      // printf (PC: diagnostics)
-
-extern "C" unsigned long ReiPan_RendererDiagQueuedDraws(void);  // PC: diagnostics
-extern int g_diag_dome;                                 // PC: diagnostics (model_object.c)
 #include <string.h>                                     // memcpy
 
 #include <eeregs.h>                                     // REG_IPU_CMD
@@ -209,11 +205,6 @@ int MAP_SKY_DATA::IsReady()
 
         pic  = Tim2GetFirstPicture(GetTim2());
         tex0 = pic->GsTex0;
-        // PC: diagnostics for the dome
-        printf("[mapsky] dome texture: tex0 %016llx TBP %04x TBW %d PSM %02x TW %d TH %d\n",
-               (unsigned long long)tex0, (unsigned)(tex0 & 0x3fff),
-               (int)((tex0 >> 14) & 0x3f), (unsigned)((tex0 >> 20) & 0x3f),
-               (int)((tex0 >> 26) & 0xf), (int)((tex0 >> 30) & 0xf));
         Shuffle();
         MapSkyGet()->MovieSet(NextFile(), (int)(tex0 & 0x3fff), 160, 128, 0, 0);
         playing = 0;
@@ -280,14 +271,6 @@ void MAP_SKY_DATA::Draw(sceVu0FVECTOR pos)
     if (no_frame)
         MakeTim2Direct(GetTim2(), 0, -1);
 
-    // PC: diagnostics for the dome, about once a second
-    {
-        static int diag_count = 0;
-        if (diag_count++ % 30 == 0)
-            printf("[mapsky] dome draw: pos (%.0f %.0f %.0f) playing %d movie frame %d\n",
-                   pos[0], pos[1], pos[2], playing, no_frame == 0);
-    }
-
     // the unit matrix (rdata 0x3293c0) moved to pos + (0, 0, 0, 1) (0x3293f0)
     sceVu0UnitMatrix(mat);
     mat[3][0] = pos[0];
@@ -296,15 +279,7 @@ void MAP_SKY_DATA::Draw(sceVu0FVECTOR pos)
     mat[3][3] = pos[3] + 1.0f;
     mdl->SetWorldMatrix(mat);                       // FF3: through the vtable (+0x18)
     mdl->SetAlpha(0x80);
-    // PC: diagnostics -- how many draws the dome queues
-    const unsigned long diag_before = ReiPan_RendererDiagQueuedDraws();
-    static int diag_count = 0;
-    g_diag_dome = (diag_count % 30 == 0);
     mdl->DrawMdl();
-    g_diag_dome = 0;
-    if (diag_count++ % 30 == 0)
-        printf("[mapsky] dome queued %lu draws\n",
-               ReiPan_RendererDiagQueuedDraws() - diag_before);
 }
 
 // FF3 0x0011dea8

@@ -4,6 +4,7 @@
 
 #include "graphics/model_object.h"
 
+#include <stdio.h>                      // printf (PC: diagnostics)
 #include <string.h>                     // memcpy
 
 #include "common/cpp_heap.h"            // operator_new_array / operator_delete_array
@@ -19,6 +20,7 @@
 #include "sdk/libvu0.h"                 // sceVu0FVECTOR, sceVu0ApplyMatrix
 
 // data 0x329530: the zero vector (g_v0000), VU1 VF2 for SGDs flagged vf2_zero.
+int g_diag_dome;                        // PC: diagnostics, raised by MapSky.c
 static sceVu0FVECTOR model_object_vf2_zero = { 0.0f, 0.0f, 0.0f, 0.0f };
 
 // ──────────────────────────────────────────────────────────────────────
@@ -77,6 +79,16 @@ void ModelObject::DrawSgd()
     n = num;
     for (int i = 0; i < n; i++)
     {
+        // PC: diagnostics for the map-sky dome (MapSky.c raises the flag)
+        if (g_diag_dome != 0)
+        {
+            SGDFILEHEADER *dsgd = GetSgd(i);
+            printf("[mapsky] dome sgd %d/%d: shadow %d alpha flag %d material alpha %d "
+                   "version %08x type %02x coord %p\n",
+                   i, n, GetFlags(i)->shadow, GetFlags(i)->alpha,
+                   gra3dGetSGDMaterialAlpha(dsgd), (unsigned)dsgd->uiVersionId,
+                   (unsigned)dsgd->ucModelType, (void *)GetCoord(i));
+        }
         if (GetFlags(i)->shadow != 0)
             continue;
 

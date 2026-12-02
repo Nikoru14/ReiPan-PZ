@@ -15,6 +15,7 @@
 #include <stdio.h>                                      // printf (PC: diagnostics)
 
 extern "C" unsigned long ReiPan_RendererDiagQueuedDraws(void);  // PC: diagnostics
+extern int g_diag_dome;                                 // PC: diagnostics (model_object.c)
 #include <string.h>                                     // memcpy
 
 #include <eeregs.h>                                     // REG_IPU_CMD
@@ -297,13 +298,13 @@ void MAP_SKY_DATA::Draw(sceVu0FVECTOR pos)
     mdl->SetAlpha(0x80);
     // PC: diagnostics -- how many draws the dome queues
     const unsigned long diag_before = ReiPan_RendererDiagQueuedDraws();
+    static int diag_count = 0;
+    g_diag_dome = (diag_count % 30 == 0);
     mdl->DrawMdl();
-    {
-        static int diag_count = 0;
-        if (diag_count++ % 30 == 0)
-            printf("[mapsky] dome queued %lu draws\n",
-                   ReiPan_RendererDiagQueuedDraws() - diag_before);
-    }
+    g_diag_dome = 0;
+    if (diag_count++ % 30 == 0)
+        printf("[mapsky] dome queued %lu draws\n",
+               ReiPan_RendererDiagQueuedDraws() - diag_before);
 }
 
 // FF3 0x0011dea8

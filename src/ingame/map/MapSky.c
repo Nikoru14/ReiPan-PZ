@@ -13,6 +13,8 @@
 
 #include <new>                                         // placement new on FF3's C++ heap (operator_new)
 #include <stdio.h>                                      // printf (PC: diagnostics)
+
+extern "C" unsigned long ReiPan_RendererDiagQueuedDraws(void);  // PC: diagnostics
 #include <string.h>                                     // memcpy
 
 #include <eeregs.h>                                     // REG_IPU_CMD
@@ -293,7 +295,15 @@ void MAP_SKY_DATA::Draw(sceVu0FVECTOR pos)
     mat[3][3] = pos[3] + 1.0f;
     mdl->SetWorldMatrix(mat);                       // FF3: through the vtable (+0x18)
     mdl->SetAlpha(0x80);
+    // PC: diagnostics -- how many draws the dome queues
+    const unsigned long diag_before = ReiPan_RendererDiagQueuedDraws();
     mdl->DrawMdl();
+    {
+        static int diag_count = 0;
+        if (diag_count++ % 30 == 0)
+            printf("[mapsky] dome queued %lu draws\n",
+                   ReiPan_RendererDiagQueuedDraws() - diag_before);
+    }
 }
 
 // FF3 0x0011dea8

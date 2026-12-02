@@ -10747,14 +10747,16 @@ TextureEntry *GetTexture(const sceGsTex0 *tex0)
      * callers already do with one. */
     /* PC: diagnostics for the map-sky dome -- a texture at the movie's block,
      * and whether it is taken as the movie. */
-    if (ReiPan_VideoIsLive() != 0 && (int)tex0->TBP0 == ReiPan_VideoGsAddr())
+    if ((ReiPan_VideoIsLive() != 0 && (int)tex0->TBP0 == ReiPan_VideoGsAddr()) ||
+        tex0->TBP0 == 0x2dc0)
     {
         static unsigned int diag_count = 0;
         if (diag_count++ % 60 == 0)
         {
-            printf("[video] texture at the movie's block %04x: TBW %d PSM %02x TW %d TH %d "
-                   "TCC %d -> %s\n",
-                   (unsigned)tex0->TBP0, (int)tex0->TBW, (unsigned)tex0->PSM,
+            printf("[video] texture at block %04x (movie at %04x, live %d): TBW %d PSM %02x "
+                   "TW %d TH %d TCC %d -> %s\n",
+                   (unsigned)tex0->TBP0, (unsigned)ReiPan_VideoGsAddr(), ReiPan_VideoIsLive(),
+                   (int)tex0->TBW, (unsigned)tex0->PSM,
                    (int)tex0->TW, (int)tex0->TH, (int)tex0->TCC,
                    IsVideoTex0(tex0) ? "the movie" : "GS memory");
         }
@@ -10884,6 +10886,16 @@ TextureEntry *GetTextureRawAlpha(const sceGsTex0 *tex0)
 void ApplyMeshTexture(DrawCommand &command, const sceGsTex0 *tex0,
                       const void *texture)
 {
+    /* PC: diagnostics for the map-sky dome -- a mesh at its block drawn with a
+     * texture resolved earlier, which skips GetTexture(). */
+    if (texture != nullptr && tex0 != nullptr && tex0->TBP0 == 0x2dc0)
+    {
+        static unsigned int diag_count = 0;
+        if (diag_count++ % 60 == 0)
+        {
+            printf("[video] mesh at block 2dc0 drawn with a resolved texture\n");
+        }
+    }
     const TextureEntry *entry = texture != nullptr
         ? static_cast<const TextureEntry *>(texture)
         : (tex0 != nullptr ? GetTexture(tex0) : nullptr);
@@ -18940,6 +18952,12 @@ void ReiPan_RendererSetResidentMeshes(int enable)
 int ReiPan_RendererGetResidentMeshes(void)
 {
     return g_resident_meshes_enabled ? 1 : 0;
+}
+
+/* PC: diagnostics -- the draws queued so far this frame. */
+unsigned long ReiPan_RendererDiagQueuedDraws(void)
+{
+    return (unsigned long)g_draws.size();
 }
 
 unsigned long long ReiPan_RendererGetFrameIndex(void)
